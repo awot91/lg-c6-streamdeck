@@ -45,6 +45,40 @@ export class SsapError extends Error {
   }
 }
 
+/**
+ * Opens a WebSocket to the TV: the SSAP service, or the button channel (buttons.js). Rejects
+ * with UNREACHABLE when nothing answers in time: the TV is off or in deep standby, or the
+ * address is wrong.
+ */
+export function openSocket(url, { connectMs = TIMEOUTS.connect, maxPayload = 1024 * 1024 } = {}) {
+  return new Promise((resolve, reject) => {
+    // webOS presents a self-signed certificate, so there is nothing to verify it against.
+    // The traffic is still encrypted; what that does and does not protect is in docs/design.md.
+    const ws = new WebSocket(url, { rejectUnauthorized: false, handshakeTimeout: connectMs, perMessageDeflate: false, maxPayload });
+    let settled = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      ws.removeAllListeners();
+      ws.on("error", () => {});
+      ws.terminate();
+      reject(new SsapError("UNREACHABLE", `Cannot reach the TV at ${url}: ${err?.message ?? err}`));
+    };
+    // ws's own handshake timeout starts once a socket exists; this one also covers the connect.
+    const timer = setTimeout(() => fail(new Error(`no answer within ${connectMs} ms`)), connectMs + 250);
+    ws.once("error", fail);
+    ws.once("unexpected-response", (_req, res) => fail(new Error(`HTTP ${res.statusCode} instead of a WebSocket`)));
+    ws.once("open", () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      ws.removeListener("error", fail);
+      resolve(ws);
+    });
+  });
+}
+
 /** The payload of an answer, or the TV's refusal as an SsapError. */
 export function parseResponse(msg, uri) {
   if (msg?.type === "error") {
@@ -71,35 +105,11 @@ export class SsapConnection extends EventEmitter {
    * Opens the WebSocket. Rejects with UNREACHABLE when nothing answers: the TV is off or in
    * deep standby, or the address is wrong.
    */
-  static open(host, { port = SSAP_PORT, log, timeouts = {} } = {}) {
+  static async open(host, { port = SSAP_PORT, log, timeouts = {} } = {}) {
     const t = { ...TIMEOUTS, ...timeouts };
     const url = `wss://${host}:${port}`;
-    return new Promise((resolve, reject) => {
-      // webOS presents a self-signed certificate, so there is nothing to verify it against.
-      // The traffic is still encrypted; what that does and does not protect is in docs/design.md.
-      const ws = new WebSocket(url, { rejectUnauthorized: false, handshakeTimeout: t.connect, perMessageDeflate: false, maxPayload: 8 * 1024 * 1024 });
-      let settled = false;
-      const fail = (err) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        ws.removeAllListeners();
-        ws.on("error", () => {});
-        ws.terminate();
-        reject(new SsapError("UNREACHABLE", `Cannot reach the TV at ${url}: ${err?.message ?? err}`));
-      };
-      // ws's own handshake timeout starts once a socket exists; this one also covers the connect.
-      const timer = setTimeout(() => fail(new Error(`no answer within ${t.connect} ms`)), t.connect + 250);
-      ws.once("error", fail);
-      ws.once("unexpected-response", (_req, res) => fail(new Error(`HTTP ${res.statusCode} instead of a WebSocket`)));
-      ws.once("open", () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        ws.removeListener("error", fail);
-        resolve(new SsapConnection(ws, { url, log, timeouts: t }));
-      });
-    });
+    const ws = await openSocket(url, { connectMs: t.connect, maxPayload: 8 * 1024 * 1024 });
+    return new SsapConnection(ws, { url, log, timeouts: t });
   }
 
   constructor(ws, { url, log, timeouts = TIMEOUTS }) {

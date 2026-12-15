@@ -6,16 +6,45 @@
 //                   while that input is on screen.
 //   volume  (dial)  Turn = TV volume, press or tap = mute. The strip shows the TV's own level.
 //
+// Actions (v1.1):
+//   screen      (key)   Panel off ↔ on while the sound plays on. Lit while the panel is off.
+//   app         (key)   Opens a TV app, waking the TV first if needed. Lit while it is in front.
+//   page        (key)   To the remote page (the "LG C6 Remote" profile that comes with the
+//                       plugin), or back to the profile you came from.
+//   button      (key)   One remote button: arrows, OK, Back, Home, Settings, Play/Pause.
+//                       Arrows repeat while held.
+//   input-dial  (dial)  Turn = browse the HDMI inputs, press = switch, tap = stop browsing.
+//   navigate    (dial)  Turn = left/right or up/down, press = OK, tap = Back.
+//   playback    (dial)  Turn = rewind / fast-forward, press or tap = play or pause.
+// Remote buttons, navigation and playback go over the TV's button channel (buttons.js), so
+// they reach HDMI devices too, as the remote's do.
+//
 // How it fits together: tv.js knows the TV and is the only way to act on it (ssap.js speaks
 // the protocol, wol.js wakes it). This file turns what happens on the deck into work for tv.js,
 // and paints the keys and the strip from tv.js's readings. Painting never asks the TV
 // anything, so it is instant; what a key shows is decided in faces.js and strip.js.
 
 import streamDeck, { SingletonAction } from "@elgato/streamdeck";
-import { inputFace, inputSettings, inputTag, powerFace } from "./faces.js";
+import {
+  COMMON_APPS,
+  REMOTE_BUTTONS,
+  REPEATING_BUTTONS,
+  appFace,
+  appSettings,
+  buttonFace,
+  buttonSettings,
+  inputFace,
+  inputSettings,
+  inputTag,
+  pageFace,
+  pageSettings,
+  powerFace,
+  screenFace,
+} from "./faces.js";
 import { keyImage } from "./key-image.js";
-import { volumeFeedback } from "./strip.js";
-import { Tv, normalizeAddress } from "./tv.js";
+import { REMOTE_PROFILE } from "./remote-page.js";
+import { inputDialFeedback, navigateFeedback, playbackFeedback, volumeFeedback } from "./strip.js";
+import { Tv, inputAppId, normalizeAddress } from "./tv.js";
 import { normalizeMac } from "./wol.js";
 
 const PLUGIN_UUID = "com.awot.lg-c6";
@@ -23,7 +52,20 @@ const UUID = {
   power: `${PLUGIN_UUID}.power`,
   input: `${PLUGIN_UUID}.input`,
   volume: `${PLUGIN_UUID}.volume`,
+  screen: `${PLUGIN_UUID}.screen`,
+  app: `${PLUGIN_UUID}.app`,
+  page: `${PLUGIN_UUID}.page`,
+  button: `${PLUGIN_UUID}.button`,
+  inputDial: `${PLUGIN_UUID}.input-dial`,
+  navigate: `${PLUGIN_UUID}.navigate`,
+  playback: `${PLUGIN_UUID}.playback`,
 };
+
+const BROWSE_MS = 8000; // the Browse Inputs dial stops browsing after this long without a turn
+const PRESS_GAP_MS = 45; // between presses from one turn of a dial
+const MAX_QUEUED_PRESSES = 10; // a fast spin sends at most this many presses behind the hand
+const REPEAT_AFTER_MS = 400; // a held arrow key starts repeating after this…
+const REPEAT_EVERY_MS = 110; // …at this pace
 
 const log = streamDeck.logger;
 log.setLevel("info");
@@ -112,6 +154,12 @@ let pairingOrigin = null; // the action that started the pairing under way, or "
 let wakingOrigin = null; // the action whose press is waking the TV
 let inputClaim = null; // { input, until }: the input pressed last, shown as on screen until the TV says
 let volumeClaim = null; // { level?, muted?, until }: what was just turned or pressed on a dial
+let screenClaim = null; // { off, until }: what the Screen key was just pressed to
+let appClaim = null; // { id, until }: the app opened last, shown as in front until the TV says
+const browsing = new Map(); // Browse Inputs dial id → { index, until }
+const activity = new Map(); // Navigate / Playback dial id → until when it shows as just used
+const held = new Set(); // Remote button keys held down
+const repeats = new Map(); // Remote button key id → its repeat timer
 
 const infoOf = (id) => {
   if (!keyInfo.has(id)) keyInfo.set(id, { settings: {}, flash: null });
@@ -144,6 +192,120 @@ function claimVolume(part, ms) {
   setTimeout(repaintAll, ms + 50);
 }
 
+function claimScreen(off, ms) {
+  screenClaim = { off, until: Date.now() + ms };
+  setTimeout(repaintAll, ms + 50);
+}
+
+function claimApp(id, ms) {
+  appClaim = { id, until: Date.now() + ms };
+  setTimeout(repaintAll, ms + 50);
+}
+
+/** A dial shows as just used (cyan) for a moment. */
+function touch(actionId, ms = 400) {
+  activity.set(actionId, Date.now() + ms);
+  setTimeout(repaintAll, ms + 50);
+  repaintAll();
+}
+
+/**
+ * The inputs the Browse Inputs dial goes through: the TV's HDMI inputs (HDMI 1–4 until it has
+ * said), named as an Input key on the deck names them, else as the TV does.
+ */
+function inputChoices() {
+  const listed = Array.isArray(tv.inputs) ? tv.inputs.filter((d) => /^HDMI_\d+$/i.test(d?.id ?? "")) : [];
+  const ids = listed.length ? listed.map((d) => d.id) : ["HDMI_1", "HDMI_2", "HDMI_3", "HDMI_4"];
+  const fromKeys = new Map();
+  for (const action of inputKey.actions) {
+    const settings = infoOf(action.id).settings;
+    const mine = inputSettings(settings);
+    const named = String(settings?.label ?? "").trim() !== "";
+    if (!fromKeys.has(mine.input) || (named && !fromKeys.get(mine.input).named)) fromKeys.set(mine.input, { ...mine, named });
+  }
+  return ids.map((input) => {
+    const tag = inputTag(input);
+    const key = fromKeys.get(input);
+    const tvName = String(listed.find((d) => d.id === input)?.label ?? "").trim();
+    const fromTv = tvName && tvName.replace(/\s/g, "").toLowerCase() !== tag.replace(/\s/g, "").toLowerCase() ? tvName : "";
+    const label = (key?.named && key.label) || fromTv || tag;
+    return { input, tag, label, glyph: key?.glyph ?? "hdmi", appId: inputAppId(input, tv.inputs) };
+  });
+}
+
+// ---- Remote-button presses -----------------------------------------------------------------
+
+const queues = new Map(); // dial id → { names: [], running }
+
+/**
+ * Presses `name` `count` times, one after the other, for a dial turned by `count` ticks. Turning
+ * faster than the presses go out keeps at most a few in hand, so the TV stops when the hand does.
+ */
+function queuePresses(action, name, count, what) {
+  const q = queues.get(action.id) ?? { names: [], running: false };
+  queues.set(action.id, q);
+  for (let i = 0; i < count && q.names.length < MAX_QUEUED_PRESSES; i++) q.names.push(name);
+  touch(action.id);
+  if (q.running) return;
+  q.running = true;
+  void (async () => {
+    try {
+      while (q.names.length) {
+        await tv.press(q.names.shift());
+        if (q.names.length) await new Promise((r) => setTimeout(r, PRESS_GAP_MS));
+      }
+    } catch (err) {
+      q.names.length = 0;
+      alert(action, `${what}: ${err.message}`);
+    } finally {
+      q.running = false;
+    }
+  })();
+}
+
+/** One press from a key or dial, with the usual checks first. */
+async function pressFrom(action, name, what) {
+  if (!ready(action, what)) return;
+  if (!tv.isOn) return alert(action, `${what}: the TV is off`);
+  try {
+    await tv.press(name);
+  } catch (err) {
+    alert(action, `${what}: ${err.message}`);
+  }
+}
+
+async function playPauseFrom(action) {
+  if (!ready(action, "Play/Pause")) return;
+  if (!tv.isOn) return alert(action, "Play/Pause: the TV is off");
+  try {
+    await tv.playPause();
+  } catch (err) {
+    alert(action, `Play/Pause: ${err.message}`);
+  }
+}
+
+function stopRepeat(actionId) {
+  clearTimeout(repeats.get(actionId));
+  clearInterval(repeats.get(actionId));
+  repeats.delete(actionId);
+}
+
+/** A held arrow repeats, like the remote's, until the key comes up (or a press fails). */
+function startRepeat(action, name) {
+  stopRepeat(action.id);
+  const first = setTimeout(() => {
+    const every = setInterval(() => {
+      if (!held.has(action.id)) return stopRepeat(action.id);
+      tv.press(name).catch((err) => {
+        stopRepeat(action.id);
+        log.warn(`${name} (held): ${err.message}`);
+      });
+    }, REPEAT_EVERY_MS);
+    repeats.set(action.id, every);
+  }, REPEAT_AFTER_MS);
+  repeats.set(action.id, first);
+}
+
 // ---- Painting ---------------------------------------------------------------------------
 
 const painted = new Map(); // action id → what was sent last, to send only changes
@@ -167,15 +329,39 @@ function paintNow() {
   for (const action of inputKey.actions) {
     if (onDeck(action)) paintKey(action, inputFace(s, infoOf(action.id).settings, keyContext(action)));
   }
+  for (const action of screenKey.actions) {
+    if (onDeck(action)) paintKey(action, screenFace(s, keyContext(action)));
+  }
+  for (const action of appKey.actions) {
+    if (onDeck(action)) paintKey(action, appFace(s, infoOf(action.id).settings, keyContext(action)));
+  }
+  for (const action of pageKey.actions) {
+    if (onDeck(action)) paintKey(action, pageFace(infoOf(action.id).settings));
+  }
+  for (const action of buttonKey.actions) {
+    if (onDeck(action)) paintKey(action, buttonFace(s, infoOf(action.id).settings, keyContext(action)));
+  }
   for (const action of volumeDial.actions) {
-    if (!action.isDial()) continue;
-    const feedback = volumeFeedback(s, { claim: volumeClaim, pairingHere: pairingOrigin === action.id });
-    const key = JSON.stringify(feedback);
-    if (painted.get(action.id) === key) continue;
-    painted.set(action.id, key);
-    send(action.setFeedback(feedback));
+    if (action.isDial()) paintStrip(action, volumeFeedback(s, { claim: volumeClaim, pairingHere: pairingOrigin === action.id }));
+  }
+  const choices = inputChoices();
+  for (const action of inputDial.actions) {
+    if (action.isDial()) paintStrip(action, inputDialFeedback(s, { choices, browsing: browsing.get(action.id), claim: inputClaim, pairingHere: pairingOrigin === action.id }));
+  }
+  for (const action of navigateDial.actions) {
+    if (action.isDial()) paintStrip(action, navigateFeedback(s, infoOf(action.id).settings, { activeUntil: activity.get(action.id) ?? 0, pairingHere: pairingOrigin === action.id }));
+  }
+  for (const action of playbackDial.actions) {
+    if (action.isDial()) paintStrip(action, playbackFeedback(s, { activeUntil: activity.get(action.id) ?? 0, pairingHere: pairingOrigin === action.id }));
   }
   tick(s);
+}
+
+function paintStrip(action, feedback) {
+  const key = JSON.stringify(feedback);
+  if (painted.get(action.id) === key) return;
+  painted.set(action.id, key);
+  send(action.setFeedback(feedback));
 }
 
 /** Steps inside a Multi Action are left alone: they show the action's own image. */
@@ -186,6 +372,9 @@ const keyContext = (action) => ({
   pairingHere: pairingOrigin === action.id,
   wakingHere: wakingOrigin === action.id,
   claim: inputClaim,
+  screenClaim,
+  appClaim,
+  held: held.has(action.id),
 });
 
 function paintKey(action, face) {
@@ -386,9 +575,219 @@ class VolumeDial extends TvAction {
   }
 }
 
+// ---- v1.1 actions --------------------------------------------------------------------------
+
+class ScreenKey extends TvAction {
+  manifestId = UUID.screen;
+
+  async onKeyDown(ev) {
+    const action = ev.action;
+    if (!ready(action, "Screen")) return;
+    if (!tv.isOn) return alert(action, "Screen: the TV is off");
+    const nowOff = screenClaim && screenClaim.until > Date.now() ? screenClaim.off : tv.screenOff;
+    const off = !nowOff;
+    claimScreen(off, 3000); // until the TV's power reading says "Screen Off", or not
+    repaintAll();
+    try {
+      await tv.setScreen(!off);
+    } catch (err) {
+      screenClaim = null;
+      alert(action, `Screen ${off ? "off" : "on"}: ${err.message}`);
+    } finally {
+      repaintAll();
+    }
+  }
+}
+
+class AppKey extends TvAction {
+  manifestId = UUID.app;
+
+  async onKeyDown(ev) {
+    const action = ev.action;
+    const { id, label } = appSettings(ev.payload.settings, tv.apps);
+    if (!id) return alert(action, "App: pick an app in the key's settings first");
+    if (!ready(action, label)) return;
+    if (tv.isOn) claimApp(id, 4000);
+    else wakingOrigin = action.id;
+    repaintAll();
+    try {
+      await tv.launchApp(id);
+      claimApp(id, 2000); // the TV's own word on what is in front follows shortly
+    } catch (err) {
+      appClaim = null;
+      alert(action, `Open ${label}: ${err.message}`);
+    } finally {
+      if (wakingOrigin === action.id) wakingOrigin = null;
+      repaintAll();
+    }
+  }
+}
+
+class PageKey extends TvAction {
+  manifestId = UUID.page;
+
+  onKeyDown(ev) {
+    const device = ev.action.device.id;
+    // Without a profile name Stream Deck goes back to the profile that was active before.
+    if (pageSettings(ev.payload.settings).to === "tv") send(streamDeck.profiles.switchToProfile(device));
+    else send(streamDeck.profiles.switchToProfile(device, REMOTE_PROFILE));
+  }
+}
+
+/** What a warning calls the keys that show only a symbol. */
+const SYMBOL_ONLY = Object.freeze({ UP: "Up", DOWN: "Down", LEFT: "Left", RIGHT: "Right", ENTER: "OK" });
+
+class ButtonKey extends TvAction {
+  manifestId = UUID.button;
+
+  async onKeyDown(ev) {
+    const action = ev.action;
+    const { button } = buttonSettings(ev.payload.settings);
+    const what = REMOTE_BUTTONS[button].label || SYMBOL_ONLY[button];
+    if (!ready(action, what)) return;
+    if (!tv.isOn) return alert(action, `${what}: the TV is off`);
+    held.add(action.id);
+    repaintAll();
+    try {
+      if (button === "PLAYPAUSE") await tv.playPause();
+      else await tv.press(button);
+    } catch (err) {
+      held.delete(action.id);
+      repaintAll();
+      return alert(action, `${what}: ${err.message}`);
+    }
+    if (REPEATING_BUTTONS.includes(button) && held.has(action.id)) startRepeat(action, button);
+  }
+
+  onKeyUp(ev) {
+    held.delete(ev.action.id);
+    stopRepeat(ev.action.id);
+    repaintAll();
+  }
+
+  onWillDisappear(ev) {
+    held.delete(ev.action.id);
+    stopRepeat(ev.action.id);
+    super.onWillDisappear(ev);
+  }
+}
+
+class InputDial extends TvAction {
+  manifestId = UUID.inputDial;
+
+  onDialRotate(ev) {
+    if (!tv.host || !tv.clientKey) return; // the strip says what comes first
+    const choices = inputChoices();
+    const n = choices.length;
+    const live = browsing.get(ev.action.id);
+    const ticks = ev.payload.ticks;
+    let from = live && live.until > Date.now() ? live.index : choices.findIndex((c) => c.appId === tv.appId);
+    if (from < 0) from = ticks > 0 ? -1 : 0; // nothing of these on screen: start at an end
+    browsing.set(ev.action.id, { index: (((from + ticks) % n) + n) % n, until: Date.now() + BROWSE_MS });
+    setTimeout(repaintAll, BROWSE_MS + 50);
+    repaintAll();
+  }
+
+  async onDialDown(ev) {
+    const action = ev.action;
+    const live = browsing.get(action.id);
+    if (!tv.host || !tv.clientKey) return void ready(action, "Input");
+    if (!live || live.until <= Date.now()) return; // a press only switches to what was browsed to
+    const choice = inputChoices()[live.index];
+    browsing.delete(action.id);
+    if (!choice || !ready(action, choice.tag)) return repaintAll();
+    if (tv.isOn) claimInput(choice.input, 3000);
+    else wakingOrigin = action.id;
+    repaintAll();
+    try {
+      await tv.switchInput(choice.input);
+      claimInput(choice.input, 1500);
+    } catch (err) {
+      inputClaim = null;
+      alert(action, `Switch to ${choice.tag}: ${err.message}`);
+    } finally {
+      if (wakingOrigin === action.id) wakingOrigin = null;
+      repaintAll();
+    }
+  }
+
+  onTouchTap(ev) {
+    browsing.delete(ev.action.id);
+    repaintAll();
+  }
+
+  onWillDisappear(ev) {
+    browsing.delete(ev.action.id);
+    super.onWillDisappear(ev);
+  }
+}
+
+const AXES = Object.freeze({ horizontal: ["LEFT", "RIGHT"], vertical: ["UP", "DOWN"] });
+
+class NavigateDial extends TvAction {
+  manifestId = UUID.navigate;
+
+  onDialRotate(ev) {
+    if (!tv.isOn) return; // nothing to move; the strip says why
+    const [back, forward] = AXES[ev.payload.settings?.axis === "vertical" ? "vertical" : "horizontal"];
+    const ticks = ev.payload.ticks;
+    queuePresses(ev.action, ticks > 0 ? forward : back, Math.abs(ticks), "Navigate");
+  }
+
+  async onDialDown(ev) {
+    touch(ev.action.id);
+    await pressFrom(ev.action, "ENTER", "OK");
+  }
+
+  async onTouchTap(ev) {
+    touch(ev.action.id);
+    await pressFrom(ev.action, "BACK", "Back");
+  }
+
+  onWillDisappear(ev) {
+    activity.delete(ev.action.id);
+    queues.delete(ev.action.id);
+    super.onWillDisappear(ev);
+  }
+}
+
+class PlaybackDial extends TvAction {
+  manifestId = UUID.playback;
+
+  onDialRotate(ev) {
+    if (!tv.isOn) return;
+    const ticks = ev.payload.ticks;
+    // Each press seeks a step of the app's own size; three per turn event is plenty.
+    queuePresses(ev.action, ticks > 0 ? "FASTFORWARD" : "REWIND", Math.min(Math.abs(ticks), 3), "Seek");
+  }
+
+  async onDialDown(ev) {
+    touch(ev.action.id);
+    await playPauseFrom(ev.action);
+  }
+
+  async onTouchTap(ev) {
+    touch(ev.action.id);
+    await playPauseFrom(ev.action);
+  }
+
+  onWillDisappear(ev) {
+    activity.delete(ev.action.id);
+    queues.delete(ev.action.id);
+    super.onWillDisappear(ev);
+  }
+}
+
 const powerKey = new PowerKey();
 const inputKey = new InputKey();
 const volumeDial = new VolumeDial();
+const screenKey = new ScreenKey();
+const appKey = new AppKey();
+const pageKey = new PageKey();
+const buttonKey = new ButtonKey();
+const inputDial = new InputDial();
+const navigateDial = new NavigateDial();
+const playbackDial = new PlaybackDial();
 
 // ---- Settings panels ---------------------------------------------------------------------
 
@@ -426,11 +825,28 @@ function inputItems() {
   });
 }
 
+/**
+ * The apps for the App key's dropdown: the TV's own list, asked for when the panel opens, or
+ * common ones when the TV won't share it (the panel says how to add any other).
+ */
+async function appItems() {
+  let apps = tv.apps;
+  if (tv.online) {
+    try {
+      apps = await tv.loadApps();
+    } catch (err) {
+      log.info(`The TV's list of apps: ${err.message}`);
+    }
+  }
+  return (apps?.length ? apps : COMMON_APPS).map((a) => ({ value: a.id, label: a.title }));
+}
+
 streamDeck.ui.onSendToPlugin((ev) => {
   const event = ev.payload?.event;
   if (event === "pair") return void pairFrom(null);
   if (event === "status") return pushStatus(true);
   if (event === "getInputs") return send(streamDeck.ui.sendToPropertyInspector({ event, items: inputItems() }));
+  if (event === "getApps") return void appItems().then((items) => send(streamDeck.ui.sendToPropertyInspector({ event, items })));
 });
 streamDeck.ui.onDidAppear(() => pushStatus(true));
 
@@ -441,7 +857,7 @@ tv.on("change", () => {
 
 // ---- Start ------------------------------------------------------------------------------
 
-for (const action of [powerKey, inputKey, volumeDial]) streamDeck.actions.registerAction(action);
+for (const action of [powerKey, inputKey, volumeDial, screenKey, appKey, pageKey, buttonKey, inputDial, navigateDial, playbackDial]) streamDeck.actions.registerAction(action);
 
 process.on("unhandledRejection", (err) => log.error(`Unhandled: ${err?.stack ?? err}`));
 

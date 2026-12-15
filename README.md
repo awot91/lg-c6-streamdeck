@@ -2,13 +2,13 @@
 
 Controls an LG C6 OLED (webOS 26) from an Elgato Stream Deck + over the TV's own network control service, SSAP: JSON messages over a WebSocket on the local network, the way LG's phone app talks to the TV. Nothing goes through a cloud service, and nothing needs a cable to the TV.
 
-![Every key state and the volume strip](docs/keys.png)
+![Every key state and the dials' strips](docs/keys.png)
 
-*The plugin's own images for each key state and the volume dial's strip. Cyan is on, or on screen now; amber is in progress; red is a fault.*
+*The plugin's own images for each key state and each dial's strip. Cyan is on, or on screen now; amber is in progress; red is a fault.*
 
 What is new in each version is in [CHANGELOG.md](CHANGELOG.md); how the plugin works inside, and why, in [docs/design.md](docs/design.md).
 
-> **v0.1 has not yet worked with a real TV.** It is tested against a simulated C6 that follows what is known about webOS 26 (see docs/design.md, *How it is tested*). The first run on the real TV is the test that counts; the log says what happened.
+> **On the real TV so far:** pairing, Power and the Input keys work on a C6 with webOS 26 (0.1.1). Everything else is tested against a simulated C6 that follows what is known about webOS 26 (see docs/design.md, *How it is tested*): the v1.1 keys and dials, and the remote page, which no real Stream Deck app has imported yet. The log says what happened on a first run.
 
 ## Actions
 
@@ -17,8 +17,19 @@ What is new in each version is in [CHANGELOG.md](CHANGELOG.md); how the plugin w
 | **Power** | Key | Turns the TV off, or on with Wake-on-LAN. Shows **On**, **Standby**, **Waking…** (with a ring that fills while it waits) and **Offline** (it did not come on). On a new setup it shows **Set up** or **Pair TV**, and a press pairs. |
 | **Input** | Key | Switches to one HDMI input. You pick the input, a label and a symbol (HDMI plug, laptop, game controller, streaming box). The key is lit, with a cyan bar, while its input is on screen, also when you switch with the TV's remote. Pressed while the TV is off, it turns the TV on first and then switches. |
 | **TV Volume** | Dial | Turn for the TV's volume (1, 2 or 5 steps per tick); press the dial or tap the strip to mute. Turning while muted unmutes. The strip shows the TV's own level, live, also when the remote changes it, and names the sound output when it isn't the TV's speakers (*Optical out*, *HDMI ARC*…). When the sound goes to a device that sets its own level, such as an amplifier on optical, the TV can't change what you hear: the strip says *Set it on the amp* and the dial rests. |
+| **Screen** (v1.1) | Key | Turns the panel off while the sound plays on, easier on the OLED when you are only listening, and back on. Lit (**Screen off**) while the panel is off. Any remote button but volume also brings the picture back. |
+| **App** (v1.1) | Key | Opens a TV app, turning the TV on first if needed. Pick the app from the TV's own list, or type its id. Lit while the app is in front. |
+| **Remote Page** (v1.1) | Key | **Remote ›** goes to the remote page; **‹ TV** comes back to the profile you were on. See *The remote page* below. |
+| **Remote Button** (v1.1) | Key | One button of the TV's remote: Up, Down, Left, Right, OK, Back, Home, Quick settings or Play/Pause. Arrows repeat while held. They go out like the remote's own presses, so they also reach an HDMI device that takes TV remote commands. |
+| **Browse Inputs** (v1.1) | Dial | At rest the strip shows what is on screen (*Laptop · HDMI 1*). Turning browses the inputs (*‹ PS5 ›*, amber) without switching; a press switches to the one shown, a tap stops browsing. Inputs are named as your Input keys name them, or as the TV does. |
+| **Navigate** (v1.1) | Dial | Turn to move around the TV's menus and apps (left and right, or up and down as set), press for OK, tap the strip for Back. |
+| **Playback** (v1.1) | Dial | Turn to rewind or fast-forward, press or tap to play or pause, with the remote's own buttons. Play or pause follows what the app reports; for an app that reports nothing it takes turns. |
 
 The keys react the moment they are pressed and are then corrected by what the TV reports. A press that fails puts the Stream Deck app's warning triangle on the key, and the reason is in the log.
+
+## The remote page
+
+Page 2 of the design, the remote, comes with the plugin as a Stream Deck profile called **LG C6 Remote**: ‹ TV, Up, OK and Home over Left, Down, Right and Back, with TV Volume, Navigate (left and right), Navigate (up and down) and Playback on the dials. A plugin can only switch the deck to a profile it brings along, so that is what the **Remote ›** key does; the first time, Stream Deck asks whether to add the profile. Its **‹ TV** key goes back to whichever profile you were on, so your own page 1 stays exactly as you set it up, Element IV dial included. The remote page is an ordinary profile: you can change it in the Stream Deck app.
 
 ## On the TV, once
 
@@ -41,6 +52,7 @@ macOS works the same way; the plugin folder goes in `~/Library/Application Suppo
 2. With the TV on, press the key (or **Pair with the TV** in the settings). The TV asks whether to allow the connection: choose **Allow**. The key says **Paired**, then **On**. This happens once; the pairing is kept in the Stream Deck app's settings and survives updates of the plugin.
 3. Drag **Input** onto a key per input you use. Its settings list the TV's inputs with the names the TV has for them (*HDMI 2 · PlayStation 5*).
 4. Drag **TV Volume** onto a dial.
+5. For the rest of page 1 as designed: **Screen** next to Power, **Remote Button** set to *Home* and **Remote Page** on the bottom row, and **Browse Inputs** and **Navigate** on the two dials to the right of TV Volume. Then press **Remote ›** once to add the remote page.
 
 The TV's MAC address, which Wake-on-LAN needs, is learned from the TV the first time the plugin reaches it. The settings panel says when it is still missing; you can also type it there.
 
@@ -57,6 +69,9 @@ Log file: `%APPDATA%\Elgato\StreamDeck\Plugins\com.awot.lg-c6.sdPlugin\logs\com.
 | The strip says **Optical out** and **Set it on the amp** | The TV's sound goes to an amplifier over optical, which sets the level itself; the TV doesn't set volume or mute for it. Turn the volume on the amplifier. To use the dial, set the TV's *Sound Out* to its speakers. |
 | An Input key never lights up | An app is in front (Netflix, the home screen): then no input is on screen. Otherwise pick the input again from the list in the key's settings. |
 | Everything shows **Standby** although the TV is on | The address is wrong, or the TV is on another network. The status line in the settings panel says what the plugin sees. |
+| Remote buttons, Navigate or Playback warn with *401 insufficient permissions* | The TV gives the button channel only to a pairing that asked for it. This plugin's pairing does; if the TV still refuses, pair again from a key's settings and choose *Allow*, and send the log. |
+| **Remote ›** does nothing | Stream Deck has not added the remote page: check the log and the Stream Deck app's profile list for *LG C6 Remote*. A profile it already has is never replaced, so after a plugin update that changes the page, delete the old one there first. |
+| The App key's list has only a few common apps | The TV did not share its own list (reading it takes a permission it may not give this pairing). Pick from the list, or type the app's id under *Other app id*. |
 
 ## Requirements
 
@@ -70,10 +85,12 @@ Everything is plain JavaScript (no build step), like the [Element IV plugin](htt
 | File | What it is |
 |---|---|
 | `ssap.js` | The protocol: one WebSocket, the handshake, requests and subscriptions matched by id, errors by kind, the heartbeat. |
+| `buttons.js` | The TV's button channel: remote-button presses on a second WebSocket. |
 | `registration.js` | The registration message, unsigned for webOS 26, and why. |
-| `tv.js` | What is known about the TV and the only way to act on it: the connection and its retries, pairing, waking, the readings the TV pushes. |
+| `tv.js` | What is known about the TV and the only way to act on it: the connection and its retries, pairing, waking, the readings the TV pushes, buttons, screen, apps. |
+| `remote-page.js` | The remote page's layout and name, for the profile and the Remote key. |
 | `wol.js` | Wake-on-LAN: the magic packet and where it goes. |
-| `faces.js`, `strip.js` | What each key and the dial's strip show, decided from one snapshot of the TV. |
+| `faces.js`, `strip.js` | What each key and each dial's strip show, decided from one snapshot of the TV. |
 | `key-image.js` | Draws every key face as SVG. |
 | `plugin.js` | The actions: deck events in, painted keys and strip out, the global settings. |
 
@@ -88,8 +105,8 @@ node test/ssap.mjs     the protocol and the TV layer against the simulated TV
 node test/e2e.mjs      the real plugin process between a mock Stream Deck app and the simulated TV
 ```
 
-On GitHub, `.github/workflows/ci.yml` runs all of them for every push, on Windows and on Linux, and then builds the installer. For a tag such as `v0.1.0` it also attaches the installer to a release of that name; the tag has to be the version in `manifest.json`.
+On GitHub, `.github/workflows/ci.yml` runs all of them for every push, on Windows and on Linux, and then builds the installer. For a tag such as `v1.1.0` it also attaches the installer to a release of that name; the tag has to be the version in `manifest.json`.
 
-`node test/make-images.mjs` writes the static images (action list icons, the keys' first look, the plugin icon) from the same drawing code the plugin uses; `node test/keys-sheet.mjs` draws `docs/keys.png`. `npx @elgato/cli validate com.awot.lg-c6.sdPlugin` checks the manifest and the layout.
+`node test/make-images.mjs` writes the static images (action list icons, the keys' first look, the plugin icon) from the same drawing code the plugin uses; `node test/keys-sheet.mjs` draws `docs/keys.png`; `node test/make-profile.mjs` writes the remote page's profile, `LG C6 Remote.streamDeckProfile`, from `bin/remote-page.js` (CI checks it is up to date). `npx @elgato/cli validate com.awot.lg-c6.sdPlugin` checks the manifest and the layouts.
 
-To release: the version in `manifest.json` and `package.json`, a section in `CHANGELOG.md`, then a tag `vX.Y.Z`.
+To release: the version in `manifest.json` and `package.json`, a section in `CHANGELOG.md`, `node test/make-profile.mjs` (the profile names the plugin's version), then a tag `vX.Y.Z`.

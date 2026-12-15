@@ -48,6 +48,8 @@ jobs:
         run: node test/units.mjs
       - name: Key images
         run: node test/looks.mjs
+      - name: The remote page profile is what make-profile.mjs writes
+        run: node test/make-profile.mjs --check
       - name: Protocol and TV layer, against the simulated TV
         run: node test/ssap.mjs
       - name: End to end, the real plugin between a mock Stream Deck and the simulated TV

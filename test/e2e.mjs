@@ -306,6 +306,214 @@ check("the plugin survives the TV going away mid-request and comes back when it 
   assert.ok(deck.alive);
 });
 
+// ---- v1.1: Screen, App, the remote page, remote buttons, three dials ------------------------
+
+check("Screen: the panel goes off and the key lights; pressed again it comes back; the TV's word wins", async ({ sim, deck }) => {
+  await deck.launch();
+  const screen = deck.show("screen");
+  await shows(deck, screen, "Screen");
+  await deck.until(() => mode(deck, screen) === "idle", 4000, "ready once the TV is reached (dim before)");
+  screen.keyDown();
+  await shows(deck, screen, "Screen off");
+  assert.equal(mode(deck, screen), "on");
+  await deck.until(() => sim.screenOff, 2000, "the panel off");
+  await sleep(300);
+  screen.keyDown();
+  await deck.until(() => !sim.screenOff, 2000, "the panel on");
+  await shows(deck, screen, "Screen");
+  sim.setScreenOff(true); // the TV's own menu, or another app
+  await shows(deck, screen, "Screen off");
+  sim.powerOff();
+  await deck.until(() => mode(deck, screen) === "standby", 4000, "dim while the TV is off");
+});
+
+check("App: opens its app and is lit while it is in front; the remote switching away darkens it; wakes the TV first", async ({ sim, deck }) => {
+  await deck.launch();
+  const yt = deck.show("app", { settings: { app: "youtube.leanback.v4" } });
+  const nf = deck.show("app", { settings: { app: "netflix" }, column: 1 });
+  await shows(deck, yt, "YouTube");
+  await shows(deck, nf, "Netflix");
+  await deck.until(() => mode(deck, yt) === "idle", 4000, "ready");
+  yt.keyDown();
+  await deck.until(() => sim.appId === "youtube.leanback.v4", 3000, "YouTube in front");
+  await deck.until(() => mode(deck, yt) === "active" && mode(deck, nf) === "idle", 3000, "YouTube's key lit");
+  await sleep(2100); // past the key's own claim
+  sim.setApp("netflix"); // switched with the remote
+  await deck.until(() => mode(deck, nf) === "active" && mode(deck, yt) === "idle", 3000, "Netflix's key lit instead");
+  sim.powerOff();
+  await deck.until(() => mode(deck, yt) === "standby", 4000, "dim while off");
+  yt.keyDown();
+  await deck.until(() => sim.on && sim.appId === "youtube.leanback.v4", 9000, "woken, then YouTube");
+  await deck.until(() => mode(deck, yt) === "active", 3000, "lit");
+  const unset = deck.show("app", { column: 2 });
+  await shows(deck, unset, "Pick an app");
+  const t = unset.keyDown();
+  await deck.until(() => deck.alerts(unset, t) === 1, 2000, "a warning, not a guess");
+});
+
+check("App: the panel lists the TV's apps without its inputs, or common ones when the TV won't share", async ({ sim, deck }) => {
+  sim.refuseApps = true;
+  await deck.launch();
+  const power = deck.show("power", { column: 1 });
+  const app = deck.show("app");
+  await shows(deck, power, "On");
+  const common = await deck.askPanel(app, { event: "getApps" });
+  assert.ok(common.items.some((i) => i.value === "youtube.leanback.v4" && i.label === "YouTube"), "common apps");
+  assert.ok(common.items.length >= 5);
+  sim.refuseApps = false;
+  const fromTv = await deck.askPanel(app, { event: "getApps" });
+  assert.deepEqual(fromTv.items.map((i) => i.label), ["Apple TV", "Netflix", "YouTube"], "the TV's own list, without HDMI 2");
+});
+
+check("Remote Page: to the profile that comes with the plugin, and ‹ TV back to the one before", async ({ deck }) => {
+  await deck.launch();
+  const remote = deck.show("page");
+  const back = deck.show("page", { settings: { to: "tv" }, column: 1 });
+  await shows(deck, remote, "Remote ›");
+  await shows(deck, back, "‹ TV");
+  const first = deck.sent.length;
+  remote.keyDown();
+  await deck.until(() => deck.profileSwitches(first).length === 1, 2000, "a profile switch");
+  assert.deepEqual(deck.profileSwitches(first)[0], { device: "rig-streamdeck-plus", profile: "LG C6 Remote", page: undefined });
+  const second = deck.sent.length;
+  back.keyDown();
+  await deck.until(() => deck.profileSwitches(second).length === 1, 2000, "a switch back");
+  assert.equal(deck.profileSwitches(second)[0].profile, undefined, "no name: the profile that was active before");
+});
+
+check("Remote buttons: presses go out on the TV's button channel; a held arrow repeats until it comes up", async ({ sim, deck }) => {
+  await deck.launch();
+  const up = deck.show("button", { settings: { button: "UP" } });
+  const ok = deck.show("button", { settings: { button: "ENTER" }, column: 1 });
+  const home = deck.show("button", { settings: { button: "HOME" }, column: 2 });
+  const back = deck.show("button", { settings: { button: "BACK" }, column: 3 });
+  await deck.until(() => mode(deck, up) === "idle", 4000, "ready");
+  assert.equal(label(deck, up), "", "an arrow is a symbol only");
+  assert.equal(label(deck, home), "Home");
+  ok.keyDown();
+  home.keyDown();
+  back.keyDown();
+  await deck.until(() => sim.buttons.length === 3, 3000, "three presses");
+  assert.deepEqual(sim.buttons.map((b) => b.name).sort(), ["BACK", "ENTER", "HOME"]);
+  assert.equal(sim.buttonChannels, 1, "one channel");
+  const release = up.hold();
+  await deck.until(() => mode(deck, up) === "on", 2000, "lit while held");
+  await sleep(900); // the first press, then repeats after 400 ms, every 110 ms
+  release();
+  await deck.until(() => mode(deck, up) === "idle", 2000, "dark again");
+  const ups = sim.buttons.filter((b) => b.name === "UP").length;
+  assert.ok(ups >= 4 && ups <= 9, `${ups} presses for a 0.9 s hold`);
+  await sleep(400);
+  assert.equal(sim.buttons.filter((b) => b.name === "UP").length, ups, "nothing after the key came up");
+});
+
+check("Remote buttons: Play/Pause follows the play state; dim and a warning while the TV is off", async ({ sim, deck }) => {
+  await deck.launch();
+  const pp = deck.show("button", { settings: { button: "PLAYPAUSE" } });
+  await shows(deck, pp, "Play/Pause");
+  await deck.until(() => mode(deck, pp) === "idle", 4000, "ready");
+  sim.setPlayState("playing");
+  await sleep(150);
+  pp.keyDown();
+  await deck.until(() => sim.buttons.at(-1)?.name === "PAUSE", 2000, "PAUSE while playing");
+  await deck.until(() => sim.playState === "paused", 2000, "paused");
+  await sleep(150);
+  pp.keyDown();
+  await deck.until(() => sim.buttons.length === 2 && sim.buttons.at(-1).name === "PLAY", 2000, "PLAY while paused");
+  sim.powerOff();
+  await deck.until(() => mode(deck, pp) === "standby", 4000, "dim");
+  const t = pp.keyDown();
+  await deck.until(() => deck.alerts(pp, t) === 1, 2000, "a warning");
+  assert.equal(sim.buttons.length, 2, "nothing sent");
+});
+
+check("Browse Inputs: what is on screen at rest; turning browses without switching; a press switches, a tap stops", async ({ sim, deck }) => {
+  await deck.launch();
+  deck.show("input", { settings: laptop, column: 0 });
+  deck.show("input", { settings: ps5, column: 1 });
+  const dial = deck.show("input-dial");
+  await strip(deck, dial, "Laptop");
+  assert.equal(deck.strip(dial).sub, "HDMI 1");
+  dial.rotate(1);
+  await strip(deck, dial, "‹ PS5 ›", 1000);
+  assert.equal(deck.strip(dial).sub, "Press to switch");
+  dial.rotate(1);
+  await strip(deck, dial, "‹ HDMI 3 ›", 1000);
+  dial.rotate(-1);
+  await strip(deck, dial, "‹ PS5 ›", 1000);
+  assert.equal(sim.appId, "com.webos.app.hdmi1", "turning only browses");
+  dial.press();
+  await deck.until(() => sim.appId === "com.webos.app.hdmi2", 3000, "switched to HDMI 2");
+  await strip(deck, dial, "PS5");
+  dial.rotate(-1);
+  await strip(deck, dial, "‹ Laptop ›", 1000);
+  dial.tap();
+  await strip(deck, dial, "PS5", 1000);
+  assert.equal(sim.appId, "com.webos.app.hdmi2", "a tap only stops browsing");
+});
+
+check("Browse Inputs: without Input keys the TV's own names; an app in front is said to be one", async ({ sim, deck }) => {
+  await deck.launch();
+  const dial = deck.show("input-dial");
+  await strip(deck, dial, "PC");
+  dial.rotate(1);
+  await strip(deck, dial, "‹ PlayStation 5 ›", 1000);
+  dial.tap();
+  sim.setApp("netflix");
+  await strip(deck, dial, "An app");
+});
+
+check("Navigate: turns become arrow presses, a press is OK and a tap Back; a fast spin stops with the hand", async ({ sim, deck }) => {
+  await deck.launch();
+  const h = deck.show("navigate");
+  const v = deck.show("navigate", { settings: { axis: "vertical" }, column: 1 });
+  await strip(deck, h, "Left/Right");
+  await strip(deck, v, "Up/Down");
+  h.rotate(2);
+  h.rotate(-1);
+  v.rotate(1);
+  v.rotate(-2);
+  await deck.until(() => sim.buttons.length === 6, 3000, "six presses");
+  const count = (name) => sim.buttons.filter((b) => b.name === name).length;
+  assert.deepEqual([count("RIGHT"), count("LEFT"), count("DOWN"), count("UP")], [2, 1, 1, 2], "clockwise is right, or down");
+  h.press();
+  v.tap();
+  await deck.until(() => sim.buttons.length === 8, 2000, "OK and Back");
+  assert.deepEqual([count("ENTER"), count("BACK")], [1, 1]);
+  const handStopped = Date.now();
+  for (let i = 0; i < 30; i++) h.rotate(1);
+  await sleep(1500);
+  const spun = count("RIGHT") - 2;
+  // At most ten wait behind the hand; a few go out while the spin is still arriving.
+  assert.ok(spun >= 2 && spun < 20, `${spun} presses for a 30-tick spin, not one per tick`);
+  const lastAt = sim.buttons.filter((b) => b.name === "RIGHT").at(-1).t;
+  assert.ok(lastAt - handStopped < 900, `the TV stops with the hand (last press ${lastAt - handStopped} ms after)`);
+  sim.powerOff();
+  await strip(deck, h, "Off");
+  const before = sim.buttons.length;
+  h.rotate(1);
+  await sleep(300);
+  assert.equal(sim.buttons.length, before, "nothing while the TV is off");
+});
+
+check("Playback: turning seeks with the remote's buttons; press and tap play or pause", async ({ sim, deck }) => {
+  await deck.launch();
+  const dial = deck.show("playback");
+  await strip(deck, dial, "Play/Pause");
+  dial.rotate(2);
+  dial.rotate(-1);
+  await deck.until(() => sim.buttons.length === 3, 2000, "three seeks");
+  assert.deepEqual(sim.buttons.map((b) => b.name).sort(), ["FASTFORWARD", "FASTFORWARD", "REWIND"]);
+  sim.setPlayState("playing");
+  await sleep(150);
+  dial.press();
+  await deck.until(() => sim.buttons.at(-1)?.name === "PAUSE", 2000, "PAUSE");
+  await deck.until(() => sim.playState === "paused", 2000, "paused");
+  await sleep(150);
+  dial.tap();
+  await deck.until(() => sim.buttons.at(-1)?.name === "PLAY", 2000, "PLAY");
+});
+
 // ---- Runner ------------------------------------------------------------------------------------
 
 async function runOne({ name, run, options }) {

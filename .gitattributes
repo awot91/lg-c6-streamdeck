@@ -1,0 +1,2 @@
+# The remote page profile is a zip, checked byte for byte in CI: never touch its line endings.
+*.streamDeckProfile binary

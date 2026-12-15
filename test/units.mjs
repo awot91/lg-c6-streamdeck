@@ -4,12 +4,30 @@
 import assert from "node:assert/strict";
 import dgram from "node:dgram";
 import { readFile } from "node:fs/promises";
-import { inputFace, inputSettings, powerFace, progressOf } from "../com.awot.lg-c6.sdPlugin/bin/faces.js";
+import { fileURLToPath } from "node:url";
+import { BUTTON_NAMES, buttonFrame, channelAddresses } from "../com.awot.lg-c6.sdPlugin/bin/buttons.js";
+import {
+  COMMON_APPS,
+  REMOTE_BUTTONS,
+  appFace,
+  appSettings,
+  buttonFace,
+  buttonSettings,
+  inputFace,
+  inputSettings,
+  pageFace,
+  pageSettings,
+  powerFace,
+  progressOf,
+  screenFace,
+} from "../com.awot.lg-c6.sdPlugin/bin/faces.js";
+import { REMOTE_PAGE, REMOTE_PROFILE } from "../com.awot.lg-c6.sdPlugin/bin/remote-page.js";
 import { PERMISSIONS, registrationMessage } from "../com.awot.lg-c6.sdPlugin/bin/registration.js";
 import { parseResponse } from "../com.awot.lg-c6.sdPlugin/bin/ssap.js";
-import { soundOutputLabel, volumeFeedback } from "../com.awot.lg-c6.sdPlugin/bin/strip.js";
-import { backoffMs, canSetVolume, inputAppId, isOnByPower, normalizeAddress, parseAddress, parseVolume } from "../com.awot.lg-c6.sdPlugin/bin/tv.js";
+import { inputDialFeedback, navigateFeedback, playbackFeedback, soundOutputLabel, volumeFeedback } from "../com.awot.lg-c6.sdPlugin/bin/strip.js";
+import { backoffMs, canSetVolume, inputAppId, isOnByPower, normalizeAddress, parseAddress, parseApps, parsePlayState, parseVolume } from "../com.awot.lg-c6.sdPlugin/bin/tv.js";
 import { directedBroadcast, magicPacket, normalizeMac, wake, wakeTargets } from "../com.awot.lg-c6.sdPlugin/bin/wol.js";
+import { PAGE_ID, PLUS_MODEL, PROFILE_ID, buildProfile, unzip } from "./make-profile.mjs";
 
 const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.meta.url);
 
@@ -25,6 +43,8 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
   assert.deepEqual(PERMISSIONS, [...new Set(PERMISSIONS)].sort(), "sorted, no duplicates");
   // What v1 calls needs these.
   for (const p of ["CONTROL_POWER", "READ_POWER_STATE", "CONTROL_AUDIO", "READ_INPUT_DEVICE_LIST", "READ_RUNNING_APPS", "READ_NETWORK_STATE", "LAUNCH"]) assert.ok(PERMISSIONS.includes(p), p);
+  // v1.1: webOS 26 hands the button channel only to a pairing that asked for both of these.
+  for (const p of ["CONTROL_MOUSE_AND_KEYBOARD", "CONTROL_INPUT_TEXT", "CONTROL_TV_SCREEN", "READ_INSTALLED_APPS"]) assert.ok(PERMISSIONS.includes(p), p);
   assert.notEqual(registrationMessage(null).payload.manifest.permissions, registrationMessage(null).payload.manifest.permissions, "each message has its own copy");
   console.log("ok  registration: unsigned, with the key only when there is one, asks for what v1 uses");
 }
@@ -212,7 +232,7 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
 {
   const section = (html) => html.slice(html.indexOf("<!-- tv:start"), html.indexOf("<!-- tv:end -->"));
   const key = await readFile(plugin("ui/key.html"), "utf8");
-  const volume = await readFile(plugin("ui/volume.html"), "utf8");
+  const volume = await readFile(plugin("ui/dial.html"), "utf8");
   assert.ok(section(key).length > 200);
   assert.equal(section(key), section(volume), "the TV section is the same in both panels");
 
@@ -224,7 +244,140 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
     assert.ok(source.includes("`${PLUGIN_UUID}." + suffix + "`"), `plugin.js knows ${action.UUID}`);
   }
   assert.match(source, new RegExp(`const PLUGIN_UUID = "${manifest.UUID}"`));
+  for (const action of manifest.Actions) {
+    const suffix = action.UUID.split(".").pop();
+    const panel = await readFile(plugin(action.PropertyInspectorPath), "utf8");
+    assert.ok(panel.includes(`data-for="${suffix}"`), `${action.PropertyInspectorPath} has a section for ${suffix}`);
+    if (action.Encoder) {
+      const layout = JSON.parse(await readFile(plugin(action.Encoder.layout), "utf8"));
+      assert.equal(layout.id, action.UUID, `${action.Encoder.layout} is this dial's layout`);
+    }
+  }
   const pkg = JSON.parse(await readFile(plugin("package.json"), "utf8"));
   assert.equal(`${pkg.version}.0`, manifest.Version, "package.json and manifest.json have the same version");
   console.log("ok  panels share one TV section; manifest, plugin.js and package.json agree");
+}
+
+// ---- v1.1: the button channel, the new keys and dials, the remote page -----------------
+{
+  assert.equal(buttonFrame("UP"), "type:button\nname:UP\n\n");
+  assert.throws(() => buttonFrame("up"), /No such remote button/, "the TV would ignore it in silence");
+  assert.throws(() => buttonFrame("UP\nname:HOME"), /No such remote button/);
+  for (const name of Object.keys(REMOTE_BUTTONS)) if (name !== "PLAYPAUSE") assert.ok(BUTTON_NAMES.includes(name), name);
+  assert.deepEqual(channelAddresses("wss://10.0.0.5:3001/resources/ab/netinput.pointer.sock", "wss://10.0.0.5:3001"), ["wss://10.0.0.5:3001/resources/ab/netinput.pointer.sock"]);
+  assert.deepEqual(channelAddresses("ws://10.0.0.5:3000/resources/ab/netinput.pointer.sock", "wss://10.0.0.5:3001"), ["ws://10.0.0.5:3000/resources/ab/netinput.pointer.sock", "wss://10.0.0.5:3001/resources/ab/netinput.pointer.sock"], "asked over wss, a ws:// address gets its wss twin second");
+  assert.deepEqual(channelAddresses("nonsense"), []);
+  assert.deepEqual(channelAddresses(undefined), []);
+
+  assert.deepEqual(
+    parseApps({ launchPoints: [{ id: "netflix", title: "Netflix" }, { id: "com.webos.app.hdmi2", title: "HDMI 2" }, { id: "amazon", title: "" }, { id: "netflix", title: "Again" }, { title: "No id" }] }),
+    [{ id: "amazon", title: "amazon" }, { id: "netflix", title: "Netflix" }],
+    "no inputs, no duplicates, by title",
+  );
+  assert.deepEqual(parseApps(null), []);
+  assert.equal(parsePlayState({ foregroundAppInfo: [{ appId: "netflix", playState: "Playing" }] }), "playing");
+  assert.equal(parsePlayState({ foregroundAppInfo: [] }), null);
+  assert.equal(parsePlayState({}), null);
+
+  const now = 1_000_000;
+  const tv = (over = {}) => ({ configured: true, paired: true, isOn: true, screenOff: false, appId: "netflix", apps: null, now, ...over });
+  const face = (f) => `${f.glyph}/${f.label}/${f.mode}`;
+
+  assert.equal(face(screenFace(tv())), "screen/Screen/idle");
+  assert.equal(face(screenFace(tv({ screenOff: true }))), "screenOff/Screen off/on");
+  assert.equal(face(screenFace(tv(), { screenClaim: { off: true, until: now + 1 } })), "screenOff/Screen off/on", "pressed: lit before the TV says so");
+  assert.equal(face(screenFace(tv({ isOn: false }))), "screen/Screen/standby");
+
+  assert.deepEqual(appSettings({ app: "netflix" }), { id: "netflix", label: "Netflix" }, "named from the common list");
+  assert.deepEqual(appSettings({ app: "netflix", customApp: "cdp-30" }), { id: "cdp-30", label: "Plex" }, "a typed id wins");
+  assert.deepEqual(appSettings({ app: "x.y", label: "Mine" }, [{ id: "x.y", title: "XY" }]), { id: "x.y", label: "Mine" });
+  assert.deepEqual(appSettings({ app: "x.y" }, [{ id: "x.y", title: "XY" }]), { id: "x.y", label: "XY" }, "named as the TV names it");
+  assert.equal(appSettings({ customApp: "bad id; rm" }).id, "", "no app id is that");
+  assert.ok(COMMON_APPS.every((a) => appSettings({ app: a.id }).label === a.title));
+  assert.equal(face(appFace(tv(), { app: "netflix" })), "apps/Netflix/active", "in front: lit");
+  assert.equal(face(appFace(tv({ appId: "com.webos.app.hdmi1" }), { app: "netflix" })), "apps/Netflix/idle");
+  assert.equal(face(appFace(tv({ isOn: false }), { app: "netflix" })), "apps/Netflix/standby");
+  assert.equal(face(appFace(tv(), {})), "apps/Pick an app/idle");
+  assert.equal(face(appFace(tv({ appId: "x" }), { app: "netflix" }, { appClaim: { id: "netflix", until: now + 1 } })), "apps/Netflix/active");
+
+  assert.deepEqual(pageSettings({}), { to: "remote" });
+  assert.equal(face(pageFace({})), "remote/Remote ›/idle");
+  assert.equal(face(pageFace({ to: "tv" })), "tvback/‹ TV/idle");
+
+  assert.deepEqual(buttonSettings({ button: "toString" }), { button: "HOME" }, "only its own choices");
+  assert.equal(face(buttonFace(tv(), { button: "UP" })), "up//idle", "arrows are symbol only");
+  assert.equal(face(buttonFace(tv(), { button: "ENTER" })), "ok//idle");
+  assert.equal(face(buttonFace(tv(), { button: "QMENU" })), "sliders/Settings/idle");
+  assert.equal(face(buttonFace(tv(), { button: "LEFT" }, { held: true })), "left//on", "lit while held");
+  assert.equal(face(buttonFace(tv({ isOn: false }), { button: "BACK" })), "back/Back/standby");
+
+  const strip = (f) => `${f.value.value}|${f.sub.value}`;
+  const choices = [
+    { input: "HDMI_1", label: "Laptop", glyph: "laptop", tag: "HDMI 1", appId: "com.webos.app.hdmi1" },
+    { input: "HDMI_2", label: "PS5", glyph: "gamepad", tag: "HDMI 2", appId: "com.webos.app.hdmi2" },
+  ];
+  assert.equal(strip(inputDialFeedback(tv({ appId: "com.webos.app.hdmi1" }), { choices })), "Laptop|HDMI 1", "at rest: what is on screen");
+  assert.equal(strip(inputDialFeedback(tv(), { choices, browsing: { index: 1, until: now + 1 } })), "‹ PS5 ›|Press to switch");
+  assert.equal(inputDialFeedback(tv(), { choices, browsing: { index: 1, until: now + 1 } }).value.color, "#FFC978", "browsing is amber");
+  assert.equal(strip(inputDialFeedback(tv(), { choices, browsing: { index: 1, until: now } })), "An app|Turn to browse inputs", "browsing ends");
+  assert.equal(strip(inputDialFeedback(tv({ apps: [{ id: "netflix", title: "Netflix" }] }), { choices })), "Netflix|Turn to browse inputs");
+  assert.equal(strip(inputDialFeedback(tv({ isOn: false }), { choices })), "Off|TV is off");
+  assert.equal(strip(inputDialFeedback(tv({ isOn: false }), { choices, browsing: { index: 0, until: now + 1 } })), "‹ Laptop ›|Press to switch", "browsing works while the TV is off");
+  assert.equal(strip(inputDialFeedback(tv({ appId: "x" }), { choices, claim: { input: "HDMI_2", until: now + 1 } })), "PS5|HDMI 2", "switched: shown before the TV says so");
+  assert.equal(strip(inputDialFeedback(tv({ paired: false }), { choices })), "Pair|Press to pair");
+  assert.equal(strip(navigateFeedback(tv(), {})), "Left/Right|Press: OK");
+  assert.equal(strip(navigateFeedback(tv(), { axis: "vertical" })), "Up/Down|Press: OK");
+  assert.equal(navigateFeedback(tv(), {}, { activeUntil: now + 1 }).value.color, "#3CD3F7", "just used: cyan");
+  assert.equal(strip(navigateFeedback(tv({ isOn: false }), {})), "Off|TV is off");
+  assert.equal(strip(playbackFeedback(tv())), "Play/Pause|Turn: seek");
+  assert.equal(strip(playbackFeedback(tv({ configured: false }))), "Set up|Add the TV's IP address");
+  console.log("ok  v1.1: button frames, apps and play state, Screen, App, page and remote-button keys, three dials");
+}
+
+// ---- The remote page, as the profile that ships with the plugin ------------------------
+{
+  const dir = new URL("../com.awot.lg-c6.sdPlugin/", import.meta.url);
+  const manifest = JSON.parse(await readFile(plugin("manifest.json"), "utf8"));
+  assert.deepEqual(manifest.Profiles, [{ Name: REMOTE_PROFILE, DeviceType: 7, Readonly: false, DontAutoSwitchWhenInstalled: false, AutoInstall: false }], "listed for Stream Deck + under the name the Remote key asks for");
+  const file = await readFile(plugin(`${REMOTE_PROFILE}.streamDeckProfile`));
+  const built = await buildProfile(fileURLToPath(dir));
+  assert.ok(Buffer.compare(file, built.bytes) === 0, "the committed profile is what make-profile.mjs writes");
+
+  const entries = unzip(file);
+  const root = `${PROFILE_ID.toUpperCase()}.sdProfile`;
+  const pageDir = `${root}/Profiles/${PAGE_ID.toUpperCase()}`;
+  assert.deepEqual([...entries.keys()], [`${root}/`, `${root}/manifest.json`, `${root}/Profiles/`, `${pageDir}/`, `${pageDir}/manifest.json`]);
+  const top = JSON.parse(entries.get(`${root}/manifest.json`));
+  assert.equal(top.Version, "3.0", "the version Stream Deck 7 reads");
+  assert.equal(top.Name, REMOTE_PROFILE);
+  assert.equal(top.Device.Model, PLUS_MODEL);
+  assert.deepEqual(top.Pages, { Current: PAGE_ID, Default: PAGE_ID, Pages: [PAGE_ID] }, "page ids in small letters, folders in capitals");
+  const uuid4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  assert.match(PROFILE_ID, uuid4);
+  assert.match(PAGE_ID, uuid4);
+
+  const page = JSON.parse(entries.get(`${pageDir}/manifest.json`));
+  const [keypad, encoder] = page.Controllers;
+  assert.equal(keypad.Type, "Keypad");
+  assert.equal(encoder.Type, "Encoder");
+  const byUuid = new Map(manifest.Actions.map((a) => [a.UUID, a]));
+  const ids = new Set();
+  for (const [controller, group, positions] of [[keypad, "Keypad", ["0,0", "1,0", "2,0", "3,0", "0,1", "1,1", "2,1", "3,1"]], [encoder, "Encoder", ["0,0", "1,0", "2,0", "3,0"]]]) {
+    assert.deepEqual(Object.keys(controller.Actions).sort(), [...positions].sort(), `every ${group} slot is filled`);
+    for (const [at, a] of Object.entries(controller.Actions)) {
+      assert.ok(byUuid.get(a.UUID)?.Controllers.includes(group), `${at}: ${a.UUID} is a ${group} action of this plugin`);
+      assert.deepEqual(a.Plugin, { Name: manifest.Name, UUID: manifest.UUID, Version: manifest.Version });
+      assert.match(a.ActionID, uuid4);
+      assert.ok(!ids.has(a.ActionID), "ActionIDs are unique");
+      ids.add(a.ActionID);
+    }
+  }
+  // The layout is the design's: ‹ TV, Up, OK, Home over Left, Down, Right, Back; volume, two Navigates, Playback.
+  const k = (at) => keypad.Actions[at];
+  assert.deepEqual(pageSettings(k("0,0").Settings), { to: "tv" });
+  assert.deepEqual(["1,0", "2,0", "3,0", "0,1", "1,1", "2,1", "3,1"].map((at) => buttonSettings(k(at).Settings).button), ["UP", "ENTER", "HOME", "LEFT", "DOWN", "RIGHT", "BACK"]);
+  assert.deepEqual(["0,0", "1,0", "2,0", "3,0"].map((at) => encoder.Actions[at].UUID.split(".").pop()), ["volume", "navigate", "navigate", "playback"]);
+  assert.deepEqual([encoder.Actions["1,0"].Settings.axis, encoder.Actions["2,0"].Settings.axis], ["horizontal", "vertical"]);
+  assert.equal(Object.keys(REMOTE_PAGE.keys).length, 8);
+  console.log("ok  the remote page profile: Stream Deck's 3.0 layout, the design's keys and dials, all of them this plugin's");
 }

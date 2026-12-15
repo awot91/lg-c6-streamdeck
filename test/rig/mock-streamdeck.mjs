@@ -11,6 +11,7 @@ import { pathToFileURL } from "node:url";
 
 const DEVICE_ID = "rig-streamdeck-plus";
 const NS = "com.awot.lg-c6";
+const DIALS = ["volume", "input-dial", "navigate", "playback"];
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Windows lets go of a folder a moment after the process that used it has ended.
@@ -124,7 +125,7 @@ export class MockStreamDeck {
 
   /** Puts an action on the deck; returns a handle with the gestures for it. */
   show(kind, { settings = {}, column = 0, row = 0, context = `${kind}-${column}-${row}` } = {}) {
-    const controller = kind === "volume" ? "Encoder" : "Keypad";
+    const controller = DIALS.includes(kind) ? "Encoder" : "Keypad";
     const base = { action: `${NS}.${kind}`, context, device: DEVICE_ID };
     const payload = (extra = {}) => ({ controller, settings: handle.settings, resources: {}, coordinates: { column, row }, isInMultiAction: false, ...extra });
     const fire = (event, extra) => {
@@ -147,6 +148,11 @@ export class MockStreamDeck {
         const t = fire("keyDown", { state: 0 });
         fire("keyUp", { state: 0 });
         return t;
+      },
+      /** Holds the key down; returns the release. */
+      hold: () => {
+        fire("keyDown", { state: 0 });
+        return () => fire("keyUp", { state: 0 });
       },
       setSettings: (next) => {
         handle.settings = next;
@@ -196,6 +202,15 @@ export class MockStreamDeck {
     }
     const text = (v) => (v !== null && typeof v === "object" ? v.value : v);
     return { value: text(out.value), sub: text(out.sub), bar: out.indicator?.enabled === false ? null : out.indicator?.value ?? null, valueColor: out.value?.color, raw: out };
+  }
+
+  /**
+   * The profile switches the plugin asked for, from message number `from` on (deck.sent.length
+   * before the press; a time would not do, two presses can share a millisecond):
+   * { device, profile, page }, profile undefined meaning back to the previous one.
+   */
+  profileSwitches(from = 0) {
+    return this.sent.slice(from).filter((m) => m.event === "switchToProfile").map((m) => ({ device: m.device, profile: m.payload?.profile, page: m.payload?.page }));
   }
 
   alerts(handle, since = 0) {

@@ -1,10 +1,12 @@
 // What the plugin knows about the TV, and the only way it acts on it.
 //
 //   plugin.js ⇄ tv.js ⇄ ssap.js ⇄ WebSocket, wss port 3001 ⇄ LG C6
+//                  ├── buttons.js ⇄ the TV's button channel ──┤
 //                  └─── wol.js ⇄ UDP broadcast, port 9 ─────────┘
 //
 // tv.js keeps one connection open while it can, holds the readings the TV pushes (power,
-// volume, mute, the app or input on screen) and offers the few operations the keys need.
+// volume, mute, the app or input on screen, the play state) and offers the few operations the
+// keys need. Remote buttons go over a second channel, opened on the first press.
 // A TV that is off or out of reach is something the TV *is* ("offline"), not an error: the
 // connection is tried again with a growing pause, and much faster while waking it.
 //
@@ -12,6 +14,7 @@
 // itself. When the connection goes, they are dropped rather than kept as if still true.
 
 import { EventEmitter } from "node:events";
+import { ButtonChannel } from "./buttons.js";
 import { SSAP_PORT, SsapConnection, SsapError } from "./ssap.js";
 import { normalizeMac, wake as sendWake, wakeTargets } from "./wol.js";
 
@@ -34,7 +37,34 @@ export const URI = Object.freeze({
   launch: "system.launcher/launch",
   setVolume: "audio/setVolume",
   setMute: "audio/setMute",
+  screenOff: "com.webos.service.tvpower/power/turnOffScreen",
+  screenOn: "com.webos.service.tvpower/power/turnOnScreen",
+  screenOffLegacy: "com.webos.service.tv.power/turnOffScreen", // webOS before 5 has no tvpower screen service
+  screenOnLegacy: "com.webos.service.tv.power/turnOnScreen",
+  launchPoints: "com.webos.applicationManager/listLaunchPoints",
+  media: "com.webos.media/getForegroundAppInfo",
 });
+
+/** The apps in a listLaunchPoints answer, { id, title }, by title. Inputs are left out: the Input keys have those. */
+export function parseApps(payload) {
+  const points = Array.isArray(payload?.launchPoints) ? payload.launchPoints : [];
+  const seen = new Set();
+  const apps = [];
+  for (const p of points) {
+    const id = typeof p?.id === "string" ? p.id.trim() : "";
+    if (!id || seen.has(id) || /^com\.webos\.app\.(hdmi|externalinput)/i.test(id)) continue;
+    seen.add(id);
+    apps.push({ id, title: String(p.title ?? "").trim() || id });
+  }
+  return apps.sort((a, b) => a.title.localeCompare(b.title));
+}
+
+/** The play state of what is in front, from com.webos.media/getForegroundAppInfo: "playing", "paused"…, or null. */
+export function parsePlayState(payload) {
+  const info = Array.isArray(payload?.foregroundAppInfo) ? payload.foregroundAppInfo : [];
+  const state = info.find((i) => typeof i?.playState === "string")?.playState;
+  return state ? state.toLowerCase() : null;
+}
 
 /** The pause before connection attempt number `attempt` (0-based). */
 export const backoffMs = (attempt) => BACKOFF_MS[Math.min(Math.max(0, attempt), BACKOFF_MS.length - 1)];
@@ -120,6 +150,8 @@ export class Tv extends EventEmitter {
   power = null; // { state, processing } as the TV reports it
   volume = null; // { level, muted, soundOutput, syncable, adjustable }: see canSetVolume
   appId = null; // what is on screen: an app, or an input's app (com.webos.app.hdmi1)
+  playState = null; // "playing", "paused"…: what the app in front reports, if it does
+  apps = null; // [{ id, title }]: the TV's apps, for the App key's list; kept like `inputs`
   inputs = null; // the TV's list of HDMI inputs; kept after the connection goes, for the settings panel
   systemInfo = null; // model name and the like; kept as well
   // Activities that take a while, with deadlines for the keys' progress rings
@@ -140,6 +172,9 @@ export class Tv extends EventEmitter {
   #pairPromise = null;
   #powerRecheck = null;
   #refused = new Set(); // sound outputs whose volume or mute the TV turned down on this connection
+  #buttons = null; // the button channel, while open: { conn, channel }
+  #buttonsOpening = null; // { conn, promise } while it is being opened
+  #lastPlay = null; // the last of PLAY / PAUSE sent, for apps that report no play state
 
   /**
    * `wakeTargets`: fixed [{ address, port }] for Wake-on-LAN instead of the broadcasts (tests).
@@ -161,6 +196,11 @@ export class Tv extends EventEmitter {
     return this.#conn !== null && isOnByPower(this.power, this.appId);
   }
 
+  /** The panel is off while the TV plays on: "Screen Off" in the power reading. */
+  get screenOff() {
+    return this.isOn && this.power?.state === "Screen Off";
+  }
+
   get address() {
     return this.host ? normalizeAddress(`${this.host}:${this.port}`) : null;
   }
@@ -178,10 +218,13 @@ export class Tv extends EventEmitter {
       link: this.link,
       online: this.online,
       isOn: this.isOn,
+      screenOff: this.screenOff,
+      playState: this.playState,
       power: this.power,
       volume: this.volume,
       appId: this.appId,
       inputs: this.inputs,
+      apps: this.apps,
       pairing: this.pairing,
       waking: this.waking,
       problem: this.problem,
@@ -372,6 +415,68 @@ export class Tv extends EventEmitter {
     await this.#requireOn().request(URI.launch, { id: inputAppId(inputId, this.inputs) });
   }
 
+  /** Opens a TV app, waking the TV first if needed. Retried once: just after waking it can refuse. */
+  async launchApp(id) {
+    if (!this.isOn) await this.wake();
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.#requireOn().request(URI.launch, { id });
+        return;
+      } catch (err) {
+        if (attempt > 0 || ["CLOSED", "OFFLINE", "OFF", "NOT_FOUND"].includes(err.code)) throw err;
+        await sleep(1000);
+      }
+    }
+  }
+
+  /**
+   * The TV's apps for the App key's list, asked for when a panel wants them. Reading them takes
+   * READ_INSTALLED_APPS, once a signed permission; whether webOS 26 grants it to an unsigned
+   * pairing isn't known yet. If not, this rejects and `apps` stays null.
+   */
+  async loadApps() {
+    const answer = await this.#requireOnline().request(URI.launchPoints);
+    this.apps = parseApps(answer);
+    this.#changed("apps");
+    return this.apps;
+  }
+
+  /** The panel off or on, while the sound plays on. A no-op when it already is. */
+  async setScreen(on) {
+    const conn = this.#requireOn();
+    if (this.screenOff === !on) return;
+    try {
+      await conn.request(on ? URI.screenOn : URI.screenOff);
+    } catch (err) {
+      if (err.code !== "NOT_FOUND") throw err;
+      // webOS before 5. "active", not "passive": passive can leave the TV unable to light up again.
+      await conn.request(on ? URI.screenOnLegacy : URI.screenOffLegacy, { standbyMode: "active" });
+    }
+  }
+
+  /** Presses a remote button (buttons.js has the names). The channel opens on the first press. */
+  async press(name) {
+    const conn = this.#requireOn();
+    try {
+      (await this.#buttonChannel(conn)).press(name);
+    } catch (err) {
+      if (err.code !== "CLOSED" || this.#conn !== conn) throw err;
+      (await this.#buttonChannel(conn)).press(name); // it had just gone: once more, on a new one
+    }
+  }
+
+  /**
+   * Play or pause with the remote's own buttons, so it reaches HDMI devices too. Which one: the
+   * play state the app in front reports, or for one that reports none, the opposite of the last.
+   */
+  async playPause() {
+    const state = this.playState;
+    const name = state === "playing" ? "PAUSE" : state ? "PLAY" : this.#lastPlay === "PAUSE" ? "PLAY" : "PAUSE";
+    await this.press(name);
+    this.#lastPlay = name;
+    return name;
+  }
+
   async setVolume(level) {
     const volume = Math.max(0, Math.min(100, Math.round(level)));
     await this.#setAudio(URI.setVolume, { volume });
@@ -407,6 +512,39 @@ export class Tv extends EventEmitter {
     if (!this.#conn) throw new SsapError("OFFLINE", "The TV is off or out of reach");
     if (!this.isOn) throw new SsapError("OFF", "The TV is in standby");
     return this.#conn;
+  }
+
+  /** Connected, on or in Active Standby: enough for questions, not for buttons. */
+  #requireOnline() {
+    if (!this.#conn) throw new SsapError("OFFLINE", "The TV is off or out of reach");
+    return this.#conn;
+  }
+
+  /** The button channel for `conn`: the open one, the one being opened, or a new one. */
+  #buttonChannel(conn) {
+    if (this.#buttons?.conn === conn && !this.#buttons.channel.closed) return Promise.resolve(this.#buttons.channel);
+    if (this.#buttonsOpening?.conn === conn) return this.#buttonsOpening.promise;
+    const promise = ButtonChannel.open(conn, { log: this.#log, timeouts: this.#timeouts }).then(
+      (channel) => {
+        if (this.#buttonsOpening?.promise === promise) this.#buttonsOpening = null;
+        if (this.#conn !== conn) {
+          channel.close(); // the connection it was for has gone meanwhile
+          throw new SsapError("CLOSED", "The connection to the TV changed");
+        }
+        this.#buttons = { conn, channel };
+        channel.on("close", () => {
+          if (this.#buttons?.channel === channel) this.#buttons = null;
+        });
+        this.#log.info("Button channel open");
+        return channel;
+      },
+      (err) => {
+        if (this.#buttonsOpening?.promise === promise) this.#buttonsOpening = null;
+        throw err;
+      },
+    );
+    this.#buttonsOpening = { conn, promise };
+    return promise;
   }
 
   #scheduleConnect(ms) {
@@ -494,6 +632,10 @@ export class Tv extends EventEmitter {
         this.appId = p.appId || null;
         this.#changed("app");
       }),
+      conn.subscribe(URI.media, {}, (p) => {
+        this.playState = parsePlayState(p);
+        this.#changed("media");
+      }),
       conn.request(URI.connectionInfo).then((p) => this.#learnMacs(p)),
       conn.request(URI.inputs).then((p) => {
         this.inputs = Array.isArray(p.devices) ? p.devices : null;
@@ -544,7 +686,11 @@ export class Tv extends EventEmitter {
     this.power = null;
     this.volume = null;
     this.appId = null;
+    this.playState = null;
     this.#refused.clear();
+    this.#buttons?.channel.close(); // it belongs to the connection that went
+    this.#buttons = null;
+    this.#buttonsOpening = null;
   }
 
   #setLink(link) {

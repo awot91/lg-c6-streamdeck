@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { SsapConnection } from "../com.awot.lg-c6.sdPlugin/bin/ssap.js";
 import { Tv } from "../com.awot.lg-c6.sdPlugin/bin/tv.js";
-import { BLACKLISTED, DENIED, MACS, SimTv } from "./rig/sim-tv.mjs";
+import { APPS, BLACKLISTED, DENIED, INSUFFICIENT, MACS, SimTv } from "./rig/sim-tv.mjs";
+import { ButtonChannel } from "../com.awot.lg-c6.sdPlugin/bin/buttons.js";
+import { PERMISSIONS } from "../com.awot.lg-c6.sdPlugin/bin/registration.js";
 
 const require = createRequire(new URL("../com.awot.lg-c6.sdPlugin/package.json", import.meta.url));
 const WebSocket = require("ws");
@@ -237,6 +239,110 @@ check("tv: sound on optical: the volume isn't the TV's to set, by its word or by
   sim.soundOutput = "tv_speaker";
   sim.setVolume(23);
   await until(() => tv.volume.level === 23 && tv.volume.adjustable, 2000, "and the TV's speakers are unaffected");
+  tv.configure({ address: null });
+});
+
+check("button channel: asked for once, opened on the first press, frames as the TV takes them, back after a drop", async (sim) => {
+  sim.keys.add("k");
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await until(() => tv.isOn, 3000, "on");
+  assert.equal(sim.buttonChannels, 0, "not before the first press");
+  await tv.press("UP");
+  await tv.press("ENTER");
+  await until(() => sim.buttons.length === 2, 2000, "two presses");
+  assert.deepEqual(sim.buttons.map((b) => b.name), ["UP", "ENTER"]);
+  assert.equal(sim.buttonChannels, 1, "one channel for both");
+  assert.deepEqual(sim.buttonGarbage, []);
+  sim.dropButtonChannels();
+  await sleep(50);
+  await tv.press("BACK");
+  await until(() => sim.buttons.length === 3, 2000, "a press after the drop");
+  assert.equal(sim.buttonChannels, 2, "a new channel");
+  await assert.rejects(tv.press("POWER"), /No such remote button/);
+  sim.powerOff();
+  await until(() => !tv.isOn, 2000, "off");
+  await assert.rejects(tv.press("UP"), (err) => ["OFFLINE", "OFF"].includes(err.code), "no buttons for a TV that is off");
+  tv.configure({ address: null });
+});
+
+check("button channel: webOS 26 refuses it to a pairing that didn't ask for the input permissions", async (sim) => {
+  const conn = await open(sim);
+  // Pair the way an older client would, without CONTROL_MOUSE_AND_KEYBOARD and CONTROL_INPUT_TEXT.
+  const ws = new WebSocket(`wss://127.0.0.1:${sim.port}`, { rejectUnauthorized: false });
+  await new Promise((r) => ws.once("open", r));
+  const lacking = PERMISSIONS.filter((p) => p !== "CONTROL_MOUSE_AND_KEYBOARD" && p !== "CONTROL_INPUT_TEXT");
+  const registered = new Promise((resolve) => ws.on("message", (m) => JSON.parse(m).type === "registered" && resolve(JSON.parse(m).payload["client-key"])));
+  ws.send(JSON.stringify({ id: "register", type: "register", payload: { pairingType: "PROMPT", manifest: { manifestVersion: 1, permissions: lacking } } }));
+  const key = await registered;
+  ws.close();
+  conn.close();
+  const again = await open(sim);
+  await again.handshake({ clientKey: key });
+  await assert.rejects(ButtonChannel.open(again, { log: quiet }), (err) => err.code === "FAILED" && err.message.includes(INSUFFICIENT));
+  again.close();
+  // Our own pairing asks for both, so it gets the channel.
+  const ours = await open(sim);
+  const { clientKey } = await ours.handshake({ allowPrompt: true });
+  assert.ok(clientKey);
+  const channel = await ButtonChannel.open(ours, { log: quiet });
+  channel.press("HOME");
+  await until(() => sim.buttons.some((b) => b.name === "HOME"), 2000, "HOME");
+  channel.close();
+  ours.close();
+});
+
+check("tv: screen off and on by the power reading; asking for the state it is in is no error", async (sim) => {
+  sim.keys.add("k");
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await until(() => tv.isOn, 3000, "on");
+  await tv.setScreen(false);
+  await until(() => tv.screenOff, 2000, "Screen Off");
+  assert.equal(tv.isOn, true, "with the panel off the TV is still on");
+  await tv.setScreen(false); // already off: nothing sent
+  await tv.press("RIGHT"); // any button but volume lights the panel, as on the TV
+  await until(() => !tv.screenOff, 2000, "lit again by a button");
+  await tv.setScreen(false);
+  await until(() => tv.screenOff, 2000, "off again");
+  await tv.setScreen(true);
+  await until(() => !tv.screenOff, 2000, "on again");
+  assert.equal(sim.received.filter((m) => m.uri.endsWith("turnOffScreen")).length, 2, "the no-op went nowhere");
+  tv.configure({ address: null });
+});
+
+check("tv: the TV's apps without its inputs; a TV that won't share leaves the list empty", async (sim) => {
+  sim.keys.add("k");
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await until(() => tv.isOn, 3000, "on");
+  const apps = await tv.loadApps();
+  assert.deepEqual(apps.map((a) => a.id), APPS.filter((a) => !a.id.startsWith("com.webos.app.hdmi")).map((a) => a.id).sort((x, y) => APPS.find((a) => a.id === x).title.localeCompare(APPS.find((a) => a.id === y).title)));
+  assert.equal(tv.apps, apps);
+  sim.refuseApps = true;
+  await assert.rejects(tv.loadApps(), /401/);
+  await tv.launchApp("netflix");
+  await until(() => tv.appId === "netflix", 2000, "Netflix in front");
+  tv.configure({ address: null });
+});
+
+check("tv: play or pause follows the play state the app reports, and takes turns when it reports none", async (sim) => {
+  sim.keys.add("k");
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await until(() => tv.isOn, 3000, "on");
+  sim.setPlayState("playing");
+  await until(() => tv.playState === "playing", 2000, "playing");
+  assert.equal(await tv.playPause(), "PAUSE");
+  await until(() => tv.playState === "paused", 2000, "paused");
+  assert.equal(await tv.playPause(), "PLAY");
+  sim.reportsPlayState = false;
+  sim.setPlayState(null);
+  await until(() => tv.playState === null, 2000, "no state");
+  assert.equal(await tv.playPause(), "PAUSE", "the opposite of the last one sent");
+  assert.equal(await tv.playPause(), "PLAY");
+  await until(() => sim.buttons.length === 4, 2000, "four presses");
+  assert.deepEqual(sim.buttons.map((b) => b.name), ["PAUSE", "PLAY", "PAUSE", "PLAY"]);
   tv.configure({ address: null });
 });
 

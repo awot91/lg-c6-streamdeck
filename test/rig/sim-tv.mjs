@@ -34,7 +34,16 @@ const URIS = {
   volume: "audio/getVolume",
   audioStatus: "audio/getStatus",
   foregroundApp: "com.webos.applicationManager/getForegroundAppInfo",
+  media: "com.webos.media/getForegroundAppInfo",
 };
+
+export const APPS = Object.freeze([
+  { id: "youtube.leanback.v4", title: "YouTube" },
+  { id: "netflix", title: "Netflix" },
+  { id: "com.apple.appletv", title: "Apple TV" },
+  { id: "com.webos.app.hdmi2", title: "HDMI 2" }, // inputs are launch points too; the App list leaves them out
+]);
+export const INSUFFICIENT = "401 insufficient permissions";
 
 export class SimTv {
   // How the TV is set up and what the person at it does.
@@ -51,6 +60,8 @@ export class SimTv {
   swallow = new Set(); // URIs never answered
   delays = {}; // URI → ms before it is answered (answers out of order)
   failSwitchInput = 0; // switchInput refused this many more times ("TV booting")
+  refuseApps = false; // listLaunchPoints refused, as for a pairing without READ_INSTALLED_APPS
+  reportsPlayState = true; // the app in front reports playing/paused (some never do)
   // State
   standby = false;
   volume = 12;
@@ -63,8 +74,14 @@ export class SimTv {
     { id: "HDMI_3", label: "HDMI 3", appId: "com.webos.app.hdmi3", connected: false },
     { id: "HDMI_4", label: "HDMI 4", appId: "com.webos.app.hdmi4", connected: false },
   ];
+  screenOff = false;
+  playState = null;
   keys = new Set();
+  grants = new Map(); // key → the permissions its pairing asked for
   // What happened
+  buttons = []; // every press on a button channel: { t, name }
+  buttonGarbage = []; // frames that were no button press
+  buttonChannels = 0; // button channels opened
   received = []; // every message: { t, type, uri, id, payload }
   registrations = []; // { withKey, signed, outcome }
   prompts = 0;
@@ -72,6 +89,8 @@ export class SimTv {
   connections = 0;
 
   #clients = new Set();
+  #buttonSockets = new Set();
+  #buttonTokens = new Set();
   #server;
   #wss;
   #udp;
@@ -82,7 +101,7 @@ export class SimTv {
       if (!this.on && !this.standby) socket.destroy(); // off: nothing listens
     });
     this.#wss = new WebSocketServer({ server: this.#server, autoPong: false });
-    this.#wss.on("connection", (ws) => this.#onClient(ws));
+    this.#wss.on("connection", (ws, req) => this.#onClient(ws, req));
     await new Promise((resolve) => this.#server.listen(0, "127.0.0.1", resolve));
     this.#udp = dgram.createSocket("udp4");
     this.#udp.on("message", (packet) => this.#onPacket(packet));
@@ -103,7 +122,8 @@ export class SimTv {
   }
 
   get powerState() {
-    return this.on ? "Active" : this.standby ? "Active Standby" : "Power Off";
+    if (this.on) return this.screenOff ? "Screen Off" : "Active";
+    return this.standby ? "Active Standby" : "Power Off";
   }
 
   get clientCount() {
@@ -112,6 +132,7 @@ export class SimTv {
 
   async stop() {
     for (const c of this.#clients) c.ws.terminate();
+    for (const ws of this.#buttonSockets) ws.terminate();
     await new Promise((resolve) => this.#wss.close(resolve));
     await new Promise((resolve) => this.#server.close(resolve));
     this.#server.closeAllConnections?.();
@@ -124,6 +145,9 @@ export class SimTv {
   powerOff() {
     if (!this.on) return;
     this.on = false;
+    this.screenOff = false;
+    this.playState = null;
+    for (const ws of this.#buttonSockets) ws.terminate();
     if (this.quickStart) {
       this.standby = true;
       this.#notify(URIS.power);
@@ -179,9 +203,10 @@ export class SimTv {
 
   // ---- The protocol --------------------------------------------------------------------
 
-  #onClient(ws) {
+  #onClient(ws, req) {
+    if (String(req?.url ?? "").startsWith("/resources/")) return this.#onButtonClient(ws, req.url);
     this.connections++;
-    const client = { ws, registered: false, subs: new Map() };
+    const client = { ws, registered: false, key: null, subs: new Map() };
     this.#clients.add(client);
     ws.on("ping", (data) => {
       if (!this.silentPings) ws.pong(data);
@@ -223,7 +248,7 @@ export class SimTv {
     if (!handler) return reply("error", {}, { error: "404 no such service or method" });
     let result;
     try {
-      result = handler(msg.payload ?? {});
+      result = handler(msg.payload ?? {}, client);
     } catch (err) {
       return reply("error", {}, { error: err.message });
     }
@@ -244,6 +269,7 @@ export class SimTv {
     if (key && this.keys.has(key)) {
       entry.outcome = "registered";
       client.registered = true;
+      client.key = key;
       return reply("registered", { "client-key": key });
     }
     entry.outcome = "prompt";
@@ -255,9 +281,62 @@ export class SimTv {
       if (this.answer === "deny") return reply("error", {}, { error: DENIED });
       const newKey = randomBytes(16).toString("hex");
       this.keys.add(newKey);
+      // What the pairing asked for is what it gets (a key added by a test has no record: everything).
+      this.grants.set(newKey, new Set(Array.isArray(p.manifest?.permissions) ? p.manifest.permissions : []));
       client.registered = true;
+      client.key = newKey;
       reply("registered", { "client-key": newKey });
     }, this.answerAfterMs);
+  }
+
+  // ---- The button channel ------------------------------------------------------------
+  //
+  // getPointerInputSocket hands out wss://…/resources/<token>/netinput.pointer.sock on the same
+  // server. Frames are "type:button\nname:UP\n\n"; nothing is ever answered, as on the TV.
+
+  #onButtonClient(ws, url) {
+    if (!this.#buttonTokens.has(url.split("/")[2])) return void ws.close(1008, "unknown channel");
+    this.buttonChannels++;
+    this.#buttonSockets.add(ws);
+    ws.on("ping", (data) => {
+      if (!this.silentPings) ws.pong(data);
+    });
+    ws.on("message", (raw) => {
+      const m = /^type:button\nname:([A-Z0-9_]+)\n\n$/.exec(raw.toString());
+      if (!m) return void this.buttonGarbage.push(raw.toString());
+      this.#onButton(m[1]);
+    });
+    ws.on("close", () => this.#buttonSockets.delete(ws));
+    ws.on("error", () => {});
+  }
+
+  /** What a press does here: enough of what the real TV does for the keys to be checked against. */
+  #onButton(name) {
+    this.buttons.push({ t: Date.now(), name });
+    if (!this.on) return;
+    // Like the real TV: any button but volume brings a panel that was turned off back on.
+    if (this.screenOff && !["VOLUMEUP", "VOLUMEDOWN", "MUTE"].includes(name)) this.setScreenOff(false);
+    if (name === "HOME") this.setApp("com.webos.app.home");
+    if (name === "PLAY" && this.reportsPlayState) this.setPlayState("playing");
+    if (name === "PAUSE" && this.reportsPlayState) this.setPlayState("paused");
+    if (name === "VOLUMEUP" && this.volumeSyncable) this.setVolume(this.volume + 1);
+    if (name === "VOLUMEDOWN" && this.volumeSyncable) this.setVolume(this.volume - 1);
+    if (name === "MUTE" && this.volumeSyncable) this.setMuted(!this.muted);
+  }
+
+  /** Drops the button channels only, as a TV can on its own. */
+  dropButtonChannels() {
+    for (const ws of this.#buttonSockets) ws.terminate();
+  }
+
+  setScreenOff(off) {
+    this.screenOff = Boolean(off);
+    this.#notify(URIS.power);
+  }
+
+  setPlayState(state) {
+    this.playState = state;
+    this.#notify(URIS.media);
   }
 
   #handlers = {
@@ -286,6 +365,29 @@ export class SimTv {
       this.setApp(id);
       return { id };
     },
+    "com.webos.service.networkinput/getPointerInputSocket": (_payload, client) => {
+      // webOS 26: only for a pairing that asked for both (lgtv2 2.0.2 had to add them).
+      const granted = this.grants.get(client.key);
+      if (granted && !(granted.has("CONTROL_MOUSE_AND_KEYBOARD") && granted.has("CONTROL_INPUT_TEXT"))) throw new Error(INSUFFICIENT);
+      const token = randomBytes(8).toString("hex");
+      this.#buttonTokens.add(token);
+      return { socketPath: `wss://127.0.0.1:${this.port}/resources/${token}/netinput.pointer.sock` };
+    },
+    "com.webos.service.tvpower/power/turnOffScreen": () => {
+      if (this.screenOff) return { returnValue: false, errorText: "(simulated) the screen is already off" };
+      this.setScreenOff(true);
+      return {};
+    },
+    "com.webos.service.tvpower/power/turnOnScreen": () => {
+      if (!this.screenOff) return { returnValue: false, errorText: "(simulated) the screen is already on" };
+      this.setScreenOff(false);
+      return {};
+    },
+    "com.webos.applicationManager/listLaunchPoints": () => {
+      if (this.refuseApps) throw new Error(INSUFFICIENT);
+      return { launchPoints: APPS.map((a) => ({ ...a, icon: "" })) };
+    },
+    [URIS.media]: () => ({ foregroundAppInfo: this.playState ? [{ appId: this.appId, playState: this.playState, windowId: "_Window_Id_1" }] : [] }),
     "audio/setVolume": ({ volume }) => {
       if (!this.volumeSyncable) throw new Error(REFUSED_VOLUME);
       this.setVolume(volume);

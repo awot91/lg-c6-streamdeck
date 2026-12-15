@@ -35,7 +35,67 @@
       <div class="note">Press to turn the TV off, or on with Wake-on-LAN. The first press on a new setup pairs instead.</div>
     </div>
 
-    <!-- tv:start (the same in key.html and volume.html; test/units.mjs checks) -->
+    <!-- ===== Screen ===== -->
+    <div data-for="screen" hidden>
+      <div class="note">
+        Turns the panel off while the sound plays on, which is easier on the OLED when you are only listening. Press again,
+        or any button on the remote but volume, to light it up. Lit while the panel is off.
+      </div>
+    </div>
+
+    <!-- ===== App ===== -->
+    <div data-for="app" hidden>
+      <sdpi-item label="App">
+        <sdpi-select setting="app" datasource="getApps" loading="Asking the TV…" placeholder="Pick an app" show-refresh></sdpi-select>
+      </sdpi-item>
+      <sdpi-item label="Other app id">
+        <sdpi-textfield setting="customApp" placeholder="Only for an app not in the list"></sdpi-textfield>
+      </sdpi-item>
+      <sdpi-item label="Label">
+        <sdpi-textfield setting="label" placeholder="The app's name" maxlength="13"></sdpi-textfield>
+      </sdpi-item>
+      <div class="note">
+        Opens the app, turning the TV on first if needed; the key is lit while the app is in front. The list is the TV's own
+        when it shares it, or common apps when it doesn't. For any other app, type its id (for example <b>netflix</b>).
+      </div>
+    </div>
+
+    <!-- ===== Page ===== -->
+    <div data-for="page" hidden>
+      <sdpi-item label="Goes to">
+        <sdpi-select setting="to" placeholder="The remote page (default)">
+          <option value="remote">The remote page</option>
+          <option value="tv">Back to the TV page</option>
+        </sdpi-select>
+      </sdpi-item>
+      <div class="note">
+        The remote page is the <b>LG C6 Remote</b> profile that comes with the plugin; Stream Deck asks once whether to add it.
+        Its <b>‹ TV</b> key brings you back to the profile you came from.
+      </div>
+    </div>
+
+    <!-- ===== Remote button ===== -->
+    <div data-for="button" hidden>
+      <sdpi-item label="Button">
+        <sdpi-select setting="button" placeholder="Home (default)">
+          <option value="UP">Up</option>
+          <option value="DOWN">Down</option>
+          <option value="LEFT">Left</option>
+          <option value="RIGHT">Right</option>
+          <option value="ENTER">OK</option>
+          <option value="BACK">Back</option>
+          <option value="HOME">Home</option>
+          <option value="QMENU">Quick settings</option>
+          <option value="PLAYPAUSE">Play / pause</option>
+        </sdpi-select>
+      </sdpi-item>
+      <div class="note">
+        Sent like a press on the TV's remote, so it also reaches HDMI devices that take TV remote commands. Arrows repeat while
+        held.
+      </div>
+    </div>
+
+    <!-- tv:start (the same in key.html and dial.html; test/units.mjs checks) -->
     <div class="heading">TV (shared by all LG C6 keys and dials)</div>
     <sdpi-item label="IP address">
       <sdpi-textfield setting="host" global placeholder="e.g. 192.168.1.50"></sdpi-textfield>

@@ -23,6 +23,8 @@ SSAP ("Simple Service Access Protocol") is what LG's own phone app speaks. It is
 
 The endpoints v1 uses: `tvpower/power/getPowerState`, `audio/getVolume`, `audio/getStatus` (mute), `applicationManager/getForegroundAppInfo` (what is on screen), `connectionmanager/getinfo` (the MAC addresses), `tv/getExternalInputList`, `tv/switchInput`, `system.launcher/launch`, `audio/setVolume`, `audio/setMute`, `system/turnOff`.
 
+v1.1 adds `tvpower/power/turnOffScreen` and `turnOnScreen` (the power reading then says `Screen Off`), `applicationManager/listLaunchPoints` (the apps), `com.webos.media/getForegroundAppInfo` (the play state, where an app reports one) and the **button channel**: `networkinput/getPointerInputSocket` answers with the address of a second WebSocket, on which a remote-button press is the text frame `type:button\nname:UP\n\n`. The TV answers nothing there. webOS 26 hands that address only to a pairing that asked for `CONTROL_INPUT_TEXT` and `CONTROL_MOUSE_AND_KEYBOARD` (lgtv2 had to add them in 2.0.2); ours always has.
+
 ## Decisions
 
 ### 1. A small client of our own, not a library
@@ -87,6 +89,20 @@ The next step would be to remember the TV's certificate fingerprint at pairing a
 
 Every key face is SVG from one function (`key-image.js`), so the live keys, the action-list icons, the keys' first look and `docs/keys.png` cannot drift apart; `test/looks.mjs` fails if a committed image no longer matches the code. It also renders each state with a real SVG renderer and looks at the pixels that carry the state: the cyan bar of a lit input, the red dot of Offline, the amber ring of Waking. The SVG sticks to what any renderer draws the same way (no CSS, no filters, no `pathLength`), and the text uses the system's font.
 
+### 11. Buttons go over the button channel, which opens on the first press
+
+Navigation, Home, quick settings and playback are sent as remote-button presses, not as SSAP requests such as `media.controls/play`: a button reaches whatever is on screen, a TV app or an HDMI device (the TV passes it on as a CEC command), while an SSAP request only reaches TV apps. The PS5 is on an HDMI input.
+
+The channel opens on the first press and is opened again when it has gone; aiowebostv opens it with the connection and drops the connection when the channel goes. Opened late, a TV that refuses the channel costs the button keys only, and power, inputs and volume work on. It is pinged like the main connection, because the TV acknowledges no press: a channel that died in silence would swallow presses in silence. A press that finds the channel just closed is sent once more on a new one.
+
+A turn of a dial becomes one press per tick, 45 ms apart. At most ten wait behind the hand, so after a fast spin the TV stops moving within half a second of the dial; the e2e test spins 30 ticks and checks both the count and the stop. Held arrow keys repeat after 400 ms, every 110 ms, like the remote. Play or pause is two buttons; which one to send comes from the play state the app reports, and for an app that reports none, the opposite of the last one sent.
+
+### 12. The remote page is a profile that comes with the plugin
+
+A plugin can switch the deck only to a profile it brings along, and the remote page has to leave the user's own page 1 alone (the Element IV dial lives there). So page 2 is a profile, *LG C6 Remote*: the **Remote ›** key asks Stream Deck for it by the name in the manifest, and **‹ TV** asks for no name, which means the profile that was active before. `AutoInstall` is off: Stream Deck adds the profile on the first switch, so installing the plugin never changes the deck by itself.
+
+The profile is written by `test/make-profile.mjs` from `bin/remote-page.js`, in the format the Stream Deck app itself exports (version 3.0; folder names in capitals, page ids in small letters), byte for byte the same each time, and checked in CI. Its ids are fixed, because Stream Deck keeps a profile whose id it has and never replaces it; a later change of layout needs new ids. The format comes from other plugins that publish theirs and from notes on profiles the app exported, not from Elgato's documentation, which only says to export one from the app: the one thing here no test can check is the app importing it.
+
 ## How it is tested
 
 There is no TV in a test run, so the tests build one. `test/rig/sim-tv.mjs` is a C6 as far as the plugin can tell: wss with a self-signed certificate, the handshake, the webOS 26 rule that refuses a signed manifest, prompts that are allowed, denied or ignored, readings pushed to subscribers, power states with and without Quick Start+, a TV that is off and resets connections, Wake-on-LAN on a UDP port that only its own MAC addresses wake. `test/rig/mock-streamdeck.mjs` plays the Stream Deck app, as in the Element IV plugin.
@@ -103,7 +119,10 @@ Every push runs all of it on Windows and Linux. `PLUGIN=<folder> node test/e2e.m
 - the input ids (`HDMI_1` …) and their app ids, and whether `switchInput` is accepted or the launcher fallback is used;
 - with the sound on optical, whether the C6 says `volumeSyncable: false` up front, and its words when it turns a volume request down (the log has both);
 - whether `connectionmanager/getinfo` is answered with the unsigned permissions (if not, the MAC address has to be typed once);
-- how long the TV takes from a magic packet to accepting connections, with and without Quick Start+.
+- how long the TV takes from a magic packet to accepting connections, with and without Quick Start+;
+- v1.1: the Stream Deck app adding *LG C6 Remote* on the first press of **Remote ›**, and switching back with **‹ TV**;
+- v1.1: the button channel's address (wss on 3001, or ws on 3000 for the wss twin to be tried), and every button name doing what its key says, `QMENU` and the seek buttons especially;
+- v1.1: whether `listLaunchPoints` is answered for this pairing (if not, the App key offers common apps), and which apps report a play state.
 
 ## Questions worth having an answer to
 

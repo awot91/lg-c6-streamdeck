@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <script src="sdpi-components.js"></script>
+    <script src="panel.js"></script>
+    <script src="setup.js"></script>
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <!-- ===== TV Volume ===== -->
+    <div data-for="volume" hidden>
+      <sdpi-item label="Per tick">
+        <sdpi-select setting="step" placeholder="1 step (default)">
+          <option value="1">1 step</option>
+          <option value="2">2 steps</option>
+          <option value="5">5 steps</option>
+        </sdpi-select>
+      </sdpi-item>
+      <div class="note">
+        Turn for the TV's volume; press the dial or tap the strip to mute. Turning while muted unmutes. The strip shows the
+        TV's own level, also when it is changed with the remote, and names the sound output when it is not the TV's
+        speakers. With the sound going to an amplifier over <b>optical</b>, the TV can't set the level you hear: the strip
+        then says <b>Set it on the amp</b>.
+      </div>
+    </div>
+
+    <!-- ===== Browse Inputs ===== -->
+    <div data-for="input-dial" hidden>
+      <div class="note">
+        Turn to browse the TV's HDMI inputs; nothing switches until you press, which switches to the one shown (turning the
+        TV on first if needed). Tap the strip to stop browsing. At rest the strip shows what is on screen. Inputs are named
+        as your Input keys name them, or as the TV does.
+      </div>
+    </div>
+
+    <!-- ===== Navigate ===== -->
+    <div data-for="navigate" hidden>
+      <sdpi-item label="Turning moves">
+        <sdpi-select setting="axis" placeholder="Left and right (default)">
+          <option value="horizontal">Left and right</option>
+          <option value="vertical">Up and down</option>
+        </sdpi-select>
+      </sdpi-item>
+      <div class="note">
+        Moves around the TV's menus and apps: turn to move, press for <b>OK</b>, tap the strip for <b>Back</b>. Clockwise is
+        right, or down.
+      </div>
+    </div>
+
+    <!-- ===== Playback ===== -->
+    <div data-for="playback" hidden>
+      <div class="note">
+        Turn to rewind or fast-forward, press or tap to play or pause. These are the remote's own buttons, so they work in TV
+        apps and on HDMI devices that take TV remote commands. Play or pause follows what the app reports; for one that
+        reports nothing, the dial takes turns.
+      </div>
+    </div>
+
+    <!-- tv:start (the same in key.html and dial.html; test/units.mjs checks) -->
+    <div class="heading">TV (shared by all LG C6 keys and dials)</div>
+    <sdpi-item label="IP address">
+      <sdpi-textfield setting="host" global placeholder="e.g. 192.168.1.50"></sdpi-textfield>
+    </sdpi-item>
+    <sdpi-item label="Pairing">
+      <sdpi-button id="pair">Pair with the TV</sdpi-button>
+    </sdpi-item>
+    <div class="status" id="status" data-tone="info">Asking the plugin…</div>
+    <sdpi-item label="MAC address">
+      <sdpi-textfield setting="mac" global placeholder="Learned while the TV is on"></sdpi-textfield>
+    </sdpi-item>
+    <div class="note">
+      Turning the TV <b>on</b> uses Wake-on-LAN. On the TV, switch on <b>Turn on via Wi-Fi</b> (under General, in
+      <b>Mobile TV On</b> or <b>TV On With Mobile</b>; the name varies by model). The MAC address is learned the first
+      time the plugin reaches the TV; type it here only if it never is.
+    </div>
+    <div class="note">If pairing never shows a prompt on the TV, switch on <b>LG Connect Apps</b> in its network settings, if it has that.</div>
+    <!-- tv:end -->
+  </body>
+</html>

@@ -2,9 +2,9 @@
   "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "UUID": "com.awot.lg-c6",
   "Name": "LG C6",
-  "Version": "0.1.2.0",
+  "Version": "1.1.0.0",
   "Author": "Awot",
-  "Description": "Control an LG C6 OLED (webOS 26) from Stream Deck: power with Wake-on-LAN, HDMI input keys that show what is on screen, and a TV volume dial with mute.",
+  "Description": "Control an LG C6 OLED (webOS 26) from Stream Deck: power with Wake-on-LAN, HDMI input and app keys that show what is on screen, a TV volume dial, screen off, and a remote page with arrows, OK, Back, Home, navigation and playback dials.",
   "Category": "LG C6",
   "CategoryIcon": "imgs/plugin/category-icon",
   "Icon": "imgs/plugin/marketplace",
@@ -78,12 +78,163 @@
       },
       "UserTitleEnabled": false,
       "SupportedInMultiActions": false,
-      "PropertyInspectorPath": "ui/volume.html",
+      "PropertyInspectorPath": "ui/dial.html",
       "States": [
         {
           "Image": "imgs/actions/volume/key"
         }
       ]
+    },
+    {
+      "Name": "Screen",
+      "UUID": "com.awot.lg-c6.screen",
+      "Icon": "imgs/actions/screen/icon",
+      "Tooltip": "Turns the TV's panel off while the sound plays on, and back on. Lit while the panel is off.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "ui/key.html",
+      "States": [
+        {
+          "Image": "imgs/actions/screen/key"
+        }
+      ]
+    },
+    {
+      "Name": "App",
+      "UUID": "com.awot.lg-c6.app",
+      "Icon": "imgs/actions/app/icon",
+      "Tooltip": "Opens a TV app, turning the TV on first if needed. Lit while the app is in front.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "ui/key.html",
+      "States": [
+        {
+          "Image": "imgs/actions/app/key"
+        }
+      ]
+    },
+    {
+      "Name": "Remote Page",
+      "UUID": "com.awot.lg-c6.page",
+      "Icon": "imgs/actions/page/icon",
+      "Tooltip": "Goes to the remote page (the LG C6 Remote profile that comes with the plugin), or back to the TV page.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "ui/key.html",
+      "States": [
+        {
+          "Image": "imgs/actions/page/key"
+        }
+      ]
+    },
+    {
+      "Name": "Remote Button",
+      "UUID": "com.awot.lg-c6.button",
+      "Icon": "imgs/actions/button/icon",
+      "Tooltip": "One button of the TV's remote: arrows, OK, Back, Home, quick settings or play/pause. Arrows repeat while held.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "ui/key.html",
+      "States": [
+        {
+          "Image": "imgs/actions/button/key"
+        }
+      ]
+    },
+    {
+      "Name": "Browse Inputs",
+      "UUID": "com.awot.lg-c6.input-dial",
+      "Icon": "imgs/actions/input-dial/icon",
+      "Tooltip": "Turn to browse the TV's HDMI inputs, press to switch to the one shown. At rest the strip shows what is on screen.",
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "layouts/input.json",
+        "Icon": "imgs/actions/input-dial/encoder",
+        "TriggerDescription": {
+          "Rotate": "Browse inputs",
+          "Push": "Switch to it",
+          "Touch": "Stop browsing"
+        }
+      },
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "ui/dial.html",
+      "States": [
+        {
+          "Image": "imgs/actions/input-dial/key"
+        }
+      ]
+    },
+    {
+      "Name": "Navigate",
+      "UUID": "com.awot.lg-c6.navigate",
+      "Icon": "imgs/actions/navigate/icon",
+      "Tooltip": "Moves around the TV's menus and apps: turn for left and right (or up and down), press for OK, tap for Back.",
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "layouts/navigate.json",
+        "Icon": "imgs/actions/navigate/encoder",
+        "TriggerDescription": {
+          "Rotate": "Move the focus",
+          "Push": "OK",
+          "Touch": "Back"
+        }
+      },
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "ui/dial.html",
+      "States": [
+        {
+          "Image": "imgs/actions/navigate/key"
+        }
+      ]
+    },
+    {
+      "Name": "Playback",
+      "UUID": "com.awot.lg-c6.playback",
+      "Icon": "imgs/actions/playback/icon",
+      "Tooltip": "Turn to rewind or fast-forward, press or tap to play or pause, with the remote's own buttons.",
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "layouts/playback.json",
+        "Icon": "imgs/actions/playback/encoder",
+        "TriggerDescription": {
+          "Rotate": "Rewind / fast-forward",
+          "Push": "Play / pause",
+          "Touch": "Play / pause"
+        }
+      },
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "ui/dial.html",
+      "States": [
+        {
+          "Image": "imgs/actions/playback/key"
+        }
+      ]
+    }
+  ],
+  "Profiles": [
+    {
+      "Name": "LG C6 Remote",
+      "DeviceType": 7,
+      "Readonly": false,
+      "DontAutoSwitchWhenInstalled": false,
+      "AutoInstall": false
     }
   ]
 }

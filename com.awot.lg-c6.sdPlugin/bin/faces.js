@@ -71,3 +71,94 @@ export function inputFace(s, settings, k = {}) {
   const onScreen = claimed ?? s.appId === inputAppId(input, s.inputs);
   return { ...base, mode: onScreen ? "active" : "idle" };
 }
+
+// ---- v1.1 ------------------------------------------------------------------------------
+
+/** The Screen key: "Screen" while the panel is on, lit "Screen off" while it is off. */
+export function screenFace(s, k = {}) {
+  const flash = flashFace(k, s.now);
+  if (flash) return flash;
+  if (s.pairing && k.pairingHere) return pairingFace(s);
+  if (!s.configured || !s.paired || !s.isOn) return { glyph: "screen", label: "Screen", mode: "standby" };
+  const claim = k.screenClaim && k.screenClaim.until > s.now ? k.screenClaim.off : undefined;
+  return (claim ?? s.screenOff) ? { glyph: "screenOff", label: "Screen off", mode: "on" } : { glyph: "screen", label: "Screen", mode: "idle" };
+}
+
+/**
+ * Common apps and their ids, for when the TV won't share its own list (reading it takes a
+ * permission an unsigned pairing may not get). Anything else can be typed as an app id.
+ */
+export const COMMON_APPS = Object.freeze([
+  { id: "youtube.leanback.v4", title: "YouTube" },
+  { id: "netflix", title: "Netflix" },
+  { id: "amazon", title: "Prime Video" },
+  { id: "com.disney.disneyplus-prod", title: "Disney+" },
+  { id: "com.apple.appletv", title: "Apple TV" },
+  { id: "cdp-30", title: "Plex" },
+  { id: "spotify-beehive", title: "Spotify" },
+]);
+
+const APP_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+/** An App key's settings: the app (typed id first, then the one picked), and its label. */
+export function appSettings(settings = {}, known = []) {
+  const typed = String(settings?.customApp ?? "").trim();
+  const picked = String(settings?.app ?? "").trim();
+  const id = APP_ID.test(typed) ? typed : APP_ID.test(picked) ? picked : "";
+  const title = [...(known ?? []), ...COMMON_APPS].find((a) => a.id === id)?.title ?? id;
+  const label = String(settings?.label ?? "").trim() || title || "App";
+  return { id, label };
+}
+
+/** An App key: lit while its app is in front, dim while the TV is off. */
+export function appFace(s, settings, k = {}) {
+  const { id, label } = appSettings(settings, s.apps);
+  const flash = flashFace(k, s.now);
+  if (flash) return flash;
+  if (s.pairing && k.pairingHere) return pairingFace(s);
+  if (!id) return { glyph: "apps", label: "Pick an app", mode: "idle" };
+  const base = { glyph: "apps", label };
+  if (!s.configured || !s.paired) return { ...base, mode: "standby" };
+  if (s.waking && k.wakingHere) return { ...base, label: "Waking…", mode: "pending", progress: progressOf(s.waking, s.now) };
+  if (!s.isOn) return { ...base, mode: "standby" };
+  const claimed = k.appClaim && k.appClaim.until > s.now ? k.appClaim.id === id : null;
+  return { ...base, mode: (claimed ?? s.appId === id) ? "active" : "idle" };
+}
+
+/** A page key's settings: where it goes. */
+export const pageSettings = (settings = {}) => ({ to: settings?.to === "tv" ? "tv" : "remote" });
+
+/** A page key looks the same whatever the TV is doing: it only moves the deck. */
+export function pageFace(settings) {
+  return pageSettings(settings).to === "tv" ? { glyph: "tvback", label: "‹ TV", mode: "idle" } : { glyph: "remote", label: "Remote ›", mode: "idle" };
+}
+
+/**
+ * The Remote button key's choices, by the TV's button name. Arrows and OK are symbol only, so
+ * they read at a glance; PLAYPAUSE is one key for two buttons (tv.playPause picks).
+ */
+export const REMOTE_BUTTONS = Object.freeze({
+  UP: { glyph: "up", label: "" },
+  DOWN: { glyph: "down", label: "" },
+  LEFT: { glyph: "left", label: "" },
+  RIGHT: { glyph: "right", label: "" },
+  ENTER: { glyph: "ok", label: "" },
+  BACK: { glyph: "back", label: "Back" },
+  HOME: { glyph: "home", label: "Home" },
+  QMENU: { glyph: "sliders", label: "Settings" },
+  PLAYPAUSE: { glyph: "playpause", label: "Play/Pause" },
+});
+/** Held down, these repeat like the remote's own. */
+export const REPEATING_BUTTONS = Object.freeze(["UP", "DOWN", "LEFT", "RIGHT"]);
+
+export const buttonSettings = (settings = {}) => ({ button: Object.hasOwn(REMOTE_BUTTONS, settings?.button) ? settings.button : "HOME" });
+
+/** A Remote button key: lit while held, dim while the TV is off. */
+export function buttonFace(s, settings, k = {}) {
+  const look = REMOTE_BUTTONS[buttonSettings(settings).button];
+  const flash = flashFace(k, s.now);
+  if (flash) return flash;
+  if (s.pairing && k.pairingHere) return pairingFace(s);
+  if (!s.configured || !s.paired || !s.isOn) return { ...look, mode: "standby" };
+  return { ...look, mode: k.held ? "on" : "idle" };
+}

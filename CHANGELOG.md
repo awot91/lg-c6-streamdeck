@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0
+
+The v1.1 keys and dials from the approved design.
+
+- **Screen** turns the panel off while the sound plays on, and back on. Lit while the panel is off.
+- **App** opens a TV app, turning the TV on first if needed, and is lit while the app is in front. The list is the TV's own, or common apps when the TV won't share it; any other app can be typed by its id.
+- **Remote Button** sends one button of the TV's remote: arrows, OK, Back, Home, quick settings, play/pause. Arrows repeat while held.
+- **The remote page**: the **Remote Page** key switches to *LG C6 Remote*, a profile that comes with the plugin (arrows, OK, Home, Back; TV Volume, two Navigate dials, Playback), and its **‹ TV** key goes back to the profile you came from. Stream Deck adds the profile on the first press.
+- **Browse Inputs** (dial) shows what is on screen; turning browses the inputs without switching, a press switches, a tap stops.
+- **Navigate** (dial): left and right, or up and down; press for OK, tap for Back.
+- **Playback** (dial): turn to rewind or fast-forward, press or tap to play or pause.
+- Remote buttons, navigation and playback go out on the TV's button channel, like the remote's own presses, so they also reach HDMI devices. The channel opens on the first press; a TV that refuses it leaves everything else working.
+- Version numbers now follow the design's: v1 was 0.1.x, this is 1.1.0.
+
 ## 0.1.2
 
 - **TV Volume with the sound on optical.** With its sound going to an amplifier over optical, the TV doesn't set the volume you hear. Volume and mute from the dial didn't take, and the level jumped back on every turn. Now the strip says *Optical out* and *Set it on the amp*, and the dial sends nothing. The plugin knows from the TV's own flag for that output (`volumeSyncable`, the one Home Assistant reads), or from the first volume request the TV turns down. On the TV's speakers the dial works as before.
