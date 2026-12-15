@@ -8,7 +8,7 @@ Controls an LG C6 OLED (webOS 26) from an Elgato Stream Deck + over the TV's own
 
 What is new in each version is in [CHANGELOG.md](CHANGELOG.md); how the plugin works inside, and why, in [docs/design.md](docs/design.md).
 
-> **v0.1 has not met a real TV yet.** It is tested against a simulated C6 that follows what is known about webOS 26 (see docs/design.md, *How it is tested*). The first run on the real TV is the test that counts; the log says what happened.
+> **v0.1 has not yet worked with a real TV.** It is tested against a simulated C6 that follows what is known about webOS 26 (see docs/design.md, *How it is tested*). The first run on the real TV is the test that counts; the log says what happened.
 
 ## Actions
 

@@ -2,7 +2,7 @@
   "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "UUID": "com.awot.lg-c6",
   "Name": "LG C6",
-  "Version": "0.1.0.0",
+  "Version": "0.1.1.0",
   "Author": "Awot",
   "Description": "Control an LG C6 OLED (webOS 26) from Stream Deck: power with Wake-on-LAN, HDMI input keys that show what is on screen, and a TV volume dial with mute.",
   "Category": "LG C6",

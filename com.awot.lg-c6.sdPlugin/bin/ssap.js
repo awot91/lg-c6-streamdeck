@@ -4,7 +4,8 @@
 // receiving answers. This file knows nothing about keys or what the answers mean.
 //
 // A connection lives through three steps before it is any use (handshake()):
-//   1. hello            the TV says who it is
+//   1. hello            the TV says who it is. Its answer carries no id (a webOS 26 log shows
+//                       {"type":"hello","payload":{…}}), so that one answer goes by its type
 //   2. system info      newer webOS wants this asked for before registration
 //   3. register         with the client key from an earlier pairing the TV lets us in at once;
 //                       without one it shows its Allow prompt, and the answer comes when
@@ -278,7 +279,8 @@ export class SsapConnection extends EventEmitter {
       this.#log?.warn("SSAP: an unreadable message from the TV was ignored");
       return;
     }
-    const waiter = this.#waiters.get(msg?.id);
+    // Every answer comes under the id of its request, except hello's, which comes without one.
+    const waiter = msg?.type === "hello" ? this.#waiters.get("hello") : this.#waiters.get(msg?.id);
     if (waiter) return void waiter.message(msg);
     const sub = this.#subscriptions.get(msg?.id);
     if (!sub) return; // the answer to a fire(), or to something we stopped waiting for

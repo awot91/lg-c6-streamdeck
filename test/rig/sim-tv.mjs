@@ -43,6 +43,7 @@ export class SimTv {
   answer = "allow"; // what happens to the Allow prompt: allow | deny | ignore
   answerAfterMs = 80;
   refuseSigned = true; // webOS 26
+  helloEchoesId = false; // a real webOS 26 TV answers hello without the id it was sent
   silentPings = false; // a TV that vanished without closing the connection
   swallow = new Set(); // URIs never answered
   delays = {}; // URI → ms before it is answered (answers out of order)
@@ -193,7 +194,13 @@ export class SimTv {
     };
     const delay = this.delays[uri] ?? 0;
     const reply = (type, payload = {}, extra = {}) => (delay ? setTimeout(() => send(type, payload, extra), delay) : send(type, payload, extra));
-    if (msg.type === "hello") return reply("hello", { protocolVersion: 1, deviceType: "tv", deviceOS: "webOS", deviceOSVersion: "11.2.0" });
+    if (msg.type === "hello") {
+      // As the TV does: {"type":"hello","payload":{…}}, no id (unless told to echo it).
+      const hello = { type: "hello", payload: { protocolVersion: 1, deviceType: "tv", deviceOS: "webOS", deviceOSVersion: "4.1.0", deviceOSReleaseVersion: "11.2.0", pairingTypes: ["PIN", "PROMPT", "COMBINED"] } };
+      if (this.helloEchoesId) hello.id = msg.id;
+      const out = () => client.ws.readyState === 1 && client.ws.send(JSON.stringify(hello));
+      return void (delay ? setTimeout(out, delay) : out());
+    }
     if (msg.type === "register") return this.#register(client, msg, reply);
     if (msg.type === "unsubscribe") return void client.subs.delete(msg.id);
     if (msg.type !== "request" && msg.type !== "subscribe") return reply("error", {}, { error: "400 bad request" });

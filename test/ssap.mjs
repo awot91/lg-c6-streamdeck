@@ -38,6 +38,25 @@ check("handshake: hello, then system info, then an unsigned registration; the pr
   conn.close();
 });
 
+check("hello: the TV answers without an id (as webOS 26 does); an answer that carries it works too", async (sim) => {
+  const ws = new WebSocket(`wss://127.0.0.1:${sim.port}`, { rejectUnauthorized: false });
+  await new Promise((r) => ws.once("open", r));
+  const answer = new Promise((r) => ws.once("message", (m) => r(JSON.parse(m))));
+  ws.send(JSON.stringify({ id: "hello", type: "hello", payload: {} }));
+  const raw = await answer;
+  assert.equal(raw.type, "hello");
+  assert.equal("id" in raw, false, "the simulated TV answers hello the way the real one does");
+  ws.close();
+  for (const echo of [false, true]) {
+    sim.helloEchoesId = echo;
+    const conn = await open(sim);
+    const { hello, clientKey } = await conn.handshake({ allowPrompt: true });
+    assert.equal(hello.deviceOS, "webOS", `hello ${echo ? "with" : "without"} its id`);
+    assert.ok(sim.keys.has(clientKey));
+    conn.close();
+  }
+});
+
 check("the simulator is as strict as webOS 26: a signed manifest is refused before any prompt", async (sim) => {
   const ws = new WebSocket(`wss://127.0.0.1:${sim.port}`, { rejectUnauthorized: false });
   await new Promise((r) => ws.once("open", r));

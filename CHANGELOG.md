@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- **Fixed: pairing stopped before the TV's prompt.** The TV answers the first message of every connection (hello) without the id it was sent, and 0.1.0 waited for an answer carrying that id. It gave up after 10 seconds, before the TV could show its prompt, so pairing and every connection failed. The plugin now takes that one answer by its type, and the simulated TV in the tests answers the way the real one does.
+
 ## 0.1.0
 
 The first version: Power, Input and TV Volume, from the approved design.
