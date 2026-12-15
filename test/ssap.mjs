@@ -212,6 +212,34 @@ check("tv: readings follow the TV, and go when the connection goes", async (sim)
   tv.configure({ address: null });
 });
 
+check("tv: sound on optical: the volume isn't the TV's to set, by its word or by its refusal", async (sim) => {
+  sim.keys.add("k");
+  sim.soundOutput = "external_optical";
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await until(() => tv.volume?.level === 12, 3000, "the reading");
+  assert.equal(tv.volume.syncable, false, "the TV says the device on optical doesn't follow");
+  assert.equal(tv.volume.adjustable, false);
+  sim.soundOutput = "tv_speaker"; // Sound Out back to the TV's speakers
+  sim.setVolume(20);
+  await until(() => tv.volume.level === 20 && tv.volume.adjustable, 2000, "adjustable on the TV's speakers");
+  await tv.setVolume(22);
+  await until(() => sim.volume === 22, 2000, "set");
+  // A firmware that doesn't say: the first request it turns down tells.
+  sim.reportSyncable = false;
+  sim.soundOutput = "external_optical";
+  sim.setVolume(21);
+  await until(() => tv.volume.level === 21 && tv.volume.soundOutput === "external_optical", 2000, "optical again");
+  assert.equal(tv.volume.syncable, undefined, "a flag the answer no longer carries is unknown, not still true");
+  assert.equal(tv.volume.adjustable, true, "nothing known against it yet");
+  await assert.rejects(tv.setMute(true), (err) => err.code === "FAILED");
+  assert.equal(tv.volume.adjustable, false, "known now, for this output");
+  sim.soundOutput = "tv_speaker";
+  sim.setVolume(23);
+  await until(() => tv.volume.level === 23 && tv.volume.adjustable, 2000, "and the TV's speakers are unaffected");
+  tv.configure({ address: null });
+});
+
 check("tv: comes back by itself when the TV is turned on with its remote", async (sim) => {
   sim.keys.add("k");
   sim.powerOff();

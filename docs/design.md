@@ -69,6 +69,8 @@ A fast spin produces more ticks than the TV answers requests. Queueing a request
 
 Turning a muted dial unmutes first, as the remote does: a dial that moves while the sound stays off looks broken.
 
+The dial only turns what the TV can turn. With the C6's sound on optical to an amplifier, volume and mute from the dial didn't take (found on the first run with the real TV, 0.1.1): the amplifier sets the level, and the TV has no say in it. webOS reports this per sound output: `volumeStatus.volumeSyncable` (webOS 22 and later; `supportvolume` on webOS 4) is false when the device on the output can't follow the TV's volume. Home Assistant reads the same flag to decide whether to offer setting a volume. Outputs that include the TV's own speaker can always be set. Where the TV says no, or turns a request down without saying so beforehand, the strip names the output and says *Set it on the amp*, and the dial sends nothing more for that output on that connection. That beats a number that jumps back and a warning on every turn.
+
 ### 8. The plugin owns the pairing record, and repairs it
 
 The client key, the address it belongs to and the learned MAC addresses live in the Stream Deck app's global settings, not in a file in the plugin folder: an update replaces that folder, and the app's settings survive it. They are one object shared with the settings panels, and a panel writes back everything as it last saw it. A panel opened before pairing would put back a record without the key. The plugin is the only one that changes that record, so whenever it is handed a different one for the same address, it writes its own again: the owner repairs (Element IV plugin, decision 7). A new address is a new TV, and its pairing starts from nothing.
@@ -99,7 +101,7 @@ Every push runs all of it on Windows and Linux. `PLUGIN=<folder> node test/e2e.m
 
 - the prompt and the `registered` answer with the unsigned manifest on this exact firmware;
 - the input ids (`HDMI_1` …) and their app ids, and whether `switchInput` is accepted or the launcher fallback is used;
-- the shape of the volume reading on webOS 26, and the sound output's name with the optical cable connected;
+- with the sound on optical, whether the C6 says `volumeSyncable: false` up front, and its words when it turns a volume request down (the log has both);
 - whether `connectionmanager/getinfo` is answered with the unsigned permissions (if not, the MAC address has to be typed once);
 - how long the TV takes from a magic packet to accepting connections, with and without Quick Start+.
 

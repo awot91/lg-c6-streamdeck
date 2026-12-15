@@ -130,7 +130,49 @@ check("the dial shows the TV's volume, turns it, mutes, and follows the remote",
   await strip(deck, dial, "30");
   sim.soundOutput = "external_optical";
   sim.setVolume(31);
-  await deck.until(() => deck.strip(dial).sub === "Optical out", 2000, "the sound output named");
+  await strip(deck, dial, "Optical out");
+  assert.equal(deck.strip(dial).sub, "Set it on the amp");
+});
+
+check("sound on optical: the strip says the volume is set on the amp; turning and pressing send nothing", async ({ sim, deck }) => {
+  sim.soundOutput = "external_optical";
+  await deck.launch();
+  const dial = deck.show("volume");
+  await strip(deck, dial, "Optical out");
+  assert.equal(deck.strip(dial).sub, "Set it on the amp");
+  const t = Date.now();
+  const before = sim.received.length;
+  dial.rotate(2);
+  dial.press();
+  dial.tap();
+  await sleep(400);
+  assert.equal(sim.received.slice(before).filter((m) => m.uri.startsWith("audio/set")).length, 0, "no requests");
+  assert.equal(deck.alerts(dial, t), 0, "no warning");
+  assert.equal(deck.strip(dial).value, "Optical out");
+  sim.soundOutput = "tv_speaker"; // Sound Out back to the TV's speakers
+  sim.setVolume(12);
+  await strip(deck, dial, "12");
+  dial.rotate(1);
+  await deck.until(() => sim.volume === 13, 2000, "the TV at 13");
+});
+
+check("a TV that doesn't say, but turns the volume down on optical: one try, no warning, then the strip says so", async ({ sim, deck }) => {
+  sim.reportSyncable = false;
+  sim.soundOutput = "external_optical";
+  await deck.launch();
+  const dial = deck.show("volume");
+  await strip(deck, dial, "12");
+  assert.equal(deck.strip(dial).sub, "Optical out");
+  const t = Date.now();
+  dial.rotate(1);
+  await strip(deck, dial, "Optical out");
+  assert.equal(deck.strip(dial).sub, "Set it on the amp");
+  assert.equal(deck.alerts(dial, t), 0, "no warning");
+  const before = sim.received.length;
+  dial.rotate(1);
+  dial.press();
+  await sleep(400);
+  assert.equal(sim.received.slice(before).filter((m) => m.uri.startsWith("audio/set")).length, 0, "no more requests");
 });
 
 check("turning a muted dial unmutes; a fast spin sends only what is needed", async ({ sim, deck }) => {

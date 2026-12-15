@@ -322,7 +322,7 @@ class VolumeDial extends TvAction {
   #again = false;
 
   onDialRotate(ev) {
-    if (!tv.isOn || tv.volume?.level == null) return; // nothing to turn; the strip says why
+    if (!tv.isOn || tv.volume?.level == null || tv.volume.adjustable === false) return; // nothing to turn; the strip says why
     const step = STEPS.includes(Number(ev.payload.settings?.step)) ? Number(ev.payload.settings.step) : 1;
     const live = volumeClaim && volumeClaim.until > Date.now() && volumeClaim.level !== undefined;
     const from = live ? volumeClaim.level : tv.volume.level;
@@ -352,7 +352,8 @@ class VolumeDial extends TvAction {
       if (volumeClaim) claimVolume({}, 1000); // until the TV's reading catches up
     } catch (err) {
       volumeClaim = null;
-      alert(action, `Volume: ${err.message}`);
+      // A TV that can't set the volume on this sound output: the strip now says so, no warning.
+      if (tv.volume?.adjustable !== false) alert(action, `Volume: ${err.message}`);
     } finally {
       this.#sending = false;
       repaintAll();
@@ -370,6 +371,7 @@ class VolumeDial extends TvAction {
   async #toggleMute(action) {
     if (!ready(action, "Mute")) return;
     if (!tv.isOn) return alert(action, "Mute: the TV is off");
+    if (tv.volume?.adjustable === false) return; // the strip says where the volume is set
     const live = volumeClaim && volumeClaim.until > Date.now() && volumeClaim.muted !== undefined;
     const muted = !(live ? volumeClaim.muted : tv.volume?.muted ?? false);
     claimVolume({ muted }, 1500);
@@ -378,7 +380,8 @@ class VolumeDial extends TvAction {
       await tv.setMute(muted);
     } catch (err) {
       volumeClaim = null;
-      alert(action, `Mute: ${err.message}`);
+      if (tv.volume?.adjustable !== false) alert(action, `Mute: ${err.message}`);
+      repaintAll();
     }
   }
 }

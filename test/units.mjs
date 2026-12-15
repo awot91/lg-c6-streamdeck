@@ -8,7 +8,7 @@ import { inputFace, inputSettings, powerFace, progressOf } from "../com.awot.lg-
 import { PERMISSIONS, registrationMessage } from "../com.awot.lg-c6.sdPlugin/bin/registration.js";
 import { parseResponse } from "../com.awot.lg-c6.sdPlugin/bin/ssap.js";
 import { soundOutputLabel, volumeFeedback } from "../com.awot.lg-c6.sdPlugin/bin/strip.js";
-import { backoffMs, inputAppId, isOnByPower, normalizeAddress, parseAddress, parseVolume } from "../com.awot.lg-c6.sdPlugin/bin/tv.js";
+import { backoffMs, canSetVolume, inputAppId, isOnByPower, normalizeAddress, parseAddress, parseVolume } from "../com.awot.lg-c6.sdPlugin/bin/tv.js";
 import { directedBroadcast, magicPacket, normalizeMac, wake, wakeTargets } from "../com.awot.lg-c6.sdPlugin/bin/wol.js";
 
 const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.meta.url);
@@ -100,6 +100,19 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
   assert.deepEqual(parseVolume({ mute: true }), { muted: true }, "audio/getStatus");
   assert.deepEqual(parseVolume({ volumeStatus: { volume: "x" } }), {}, "no number, no level");
   assert.deepEqual(parseVolume(null), {});
+  assert.deepEqual(parseVolume({ volumeStatus: { volume: 25, soundOutput: "external_optical", volumeSyncable: false } }), { level: 25, soundOutput: "external_optical", syncable: false }, "webOS 22+ says whether the device follows");
+  assert.deepEqual(parseVolume({ volume: 9, supportvolume: true }), { level: 9, syncable: true }, "webOS 4 calls it supportvolume");
+
+  // canSetVolume: whether turning the dial can change what you hear
+  assert.equal(canSetVolume({ soundOutput: "tv_speaker" }), true);
+  assert.equal(canSetVolume({ soundOutput: null }), true, "no output named: the TV's speaker, as on older webOS");
+  assert.equal(canSetVolume({ soundOutput: "external_optical", syncable: false }), false, "an amplifier on optical");
+  assert.equal(canSetVolume({ soundOutput: "tv_external_speaker", syncable: false }), true, "the TV's speaker is part of it, and that one follows");
+  assert.equal(canSetVolume({ soundOutput: "external_arc", syncable: true }), true, "an LG soundbar that follows");
+  assert.equal(canSetVolume({ soundOutput: "external_optical" }), true, "a firmware that doesn't say: try");
+  assert.equal(canSetVolume({ soundOutput: "external_optical" }, new Set(["external_optical"])), false, "until the TV turns a request down");
+  assert.equal(canSetVolume({ soundOutput: "tv_speaker" }, new Set(["external_optical"])), true, "per output");
+  assert.equal(canSetVolume(null), false);
 
   assert.equal(inputAppId("HDMI_2"), "com.webos.app.hdmi2");
   assert.equal(inputAppId("HDMI_2", [{ id: "HDMI_2", appId: "com.webos.app.hdmi2-custom" }]), "com.webos.app.hdmi2-custom", "the TV's own list wins");
@@ -177,7 +190,12 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
   assert.equal(strip(tv({ isOn: false, waking })), "Waking…||-");
   assert.equal(strip(tv()), "20||20");
   assert.equal(strip(tv({ volume: { level: 20, muted: true } })), "Muted||20");
-  assert.equal(strip(tv({ volume: { level: 18, muted: false, soundOutput: "external_optical" } })), "18|Optical out|18");
+  assert.equal(strip(tv({ volume: { level: 18, muted: false, soundOutput: "external_optical" } })), "18|Optical out|18", "optical, nothing known against it yet");
+  assert.equal(strip(tv({ volume: { level: 18, muted: true, soundOutput: "external_optical", adjustable: false } })), "Optical out|Set it on the amp|-", "a device that doesn't follow the TV: no level, no Muted");
+  assert.equal(strip(tv({ volume: { level: 18, soundOutput: "external_optical", adjustable: false } }), { claim: { level: 19, until: now + 1 } }), "Optical out|Set it on the amp|-", "not even while turning");
+  assert.equal(strip(tv({ volume: { level: 18, soundOutput: "external_arc", adjustable: false } })), "HDMI ARC|Set it on the amp|-");
+  const iconFor = (soundOutput) => volumeFeedback(tv({ volume: { level: 18, soundOutput, adjustable: false } })).icon;
+  assert.notEqual(iconFor("external_optical"), iconFor("external_arc"), "the optical symbol for optical, the speaker for the rest");
   assert.equal(strip(tv({ volume: null })), "—||-", "on, but no reading yet");
   assert.equal(strip(tv(), { claim: { level: 31, until: now + 1 } }), "31||31", "what was turned, before the TV confirms it");
   assert.equal(volumeFeedback(tv(), { claim: { level: 31, until: now + 1 } }).value.color, "#3CD3F7", "drawn cyan while turning");

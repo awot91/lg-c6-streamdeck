@@ -25,6 +25,8 @@ const tlsCredentials = () => (credentials ??= Promise.resolve(selfsigned.generat
 export const MACS = Object.freeze({ wired: "a8:23:fe:c6:00:01", wifi: "a8:23:fe:c6:00:02" });
 export const BLACKLISTED = "403 Pairing rejected: blacklisted certificate detected";
 export const DENIED = "403 User denied access";
+// The simulator's own words for a refused volume or mute request; the real TV's aren't known yet.
+export const REFUSED_VOLUME = "(simulated) volume can't be set on this sound output";
 
 const URIS = {
   sysInfo: "system/getSystemInfo",
@@ -44,6 +46,7 @@ export class SimTv {
   answerAfterMs = 80;
   refuseSigned = true; // webOS 26
   helloEchoesId = false; // a real webOS 26 TV answers hello without the id it was sent
+  reportSyncable = true; // webOS 22+ says per sound output whether the device on it follows the volume
   silentPings = false; // a TV that vanished without closing the connection
   swallow = new Set(); // URIs never answered
   delays = {}; // URI → ms before it is answered (answers out of order)
@@ -135,6 +138,16 @@ export class SimTv {
     this.on = true;
     this.standby = false;
     this.#notify(URIS.power);
+  }
+
+  /**
+   * Whether the device on the sound output follows the TV's volume: the TV's own speaker does,
+   * an amplifier on optical doesn't. When it doesn't, this TV turns volume and mute requests
+   * down. On a C6 with its sound on optical they didn't take; whether it refuses or ignores
+   * them, and in which words, its log will tell.
+   */
+  get volumeSyncable() {
+    return this.soundOutput.startsWith("tv_");
   }
 
   setVolume(level) {
@@ -250,7 +263,7 @@ export class SimTv {
   #handlers = {
     [URIS.sysInfo]: () => ({ modelName: "OLED48C6PUA", features: { "3d": false, dvr: true } }),
     [URIS.power]: () => ({ state: this.powerState }),
-    [URIS.volume]: () => ({ volumeStatus: { activeStatus: true, adjustVolume: true, maxVolume: 100, muteStatus: this.muted, volume: this.volume, mode: "normal", soundOutput: this.soundOutput } }),
+    [URIS.volume]: () => ({ volumeStatus: { activeStatus: true, adjustVolume: true, maxVolume: 100, muteStatus: this.muted, volume: this.volume, mode: "normal", soundOutput: this.soundOutput, ...(this.reportSyncable ? { volumeSyncable: this.volumeSyncable } : {}) } }),
     [URIS.audioStatus]: () => ({ mute: this.muted, volume: this.volume, scenario: `mastervolume_${this.soundOutput}` }),
     [URIS.foregroundApp]: () => ({ appId: this.appId, windowId: "", processId: "" }),
     "com.webos.service.connectionmanager/getinfo": () => ({ wiredInfo: { macAddress: MACS.wired }, wifiInfo: { macAddress: MACS.wifi } }),
@@ -274,10 +287,12 @@ export class SimTv {
       return { id };
     },
     "audio/setVolume": ({ volume }) => {
+      if (!this.volumeSyncable) throw new Error(REFUSED_VOLUME);
       this.setVolume(volume);
       return {};
     },
     "audio/setMute": ({ mute }) => {
+      if (!this.volumeSyncable) throw new Error(REFUSED_VOLUME);
       this.setMuted(mute);
       return {};
     },

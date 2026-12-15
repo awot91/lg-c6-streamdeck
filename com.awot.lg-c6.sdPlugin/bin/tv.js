@@ -79,7 +79,24 @@ export function parseVolume(payload) {
   const muted = s.muteStatus ?? s.muted ?? s.mute;
   if (typeof muted === "boolean") out.muted = muted;
   if (typeof s.soundOutput === "string") out.soundOutput = s.soundOutput;
+  const syncable = s.volumeSyncable ?? s.supportvolume; // webOS 22 and later; webOS 4
+  if (typeof syncable === "boolean") out.syncable = syncable;
   return out;
+}
+
+/**
+ * Whether the TV can set the volume you hear. Per sound output, webOS says whether the device
+ * on it follows the TV's volume (`syncable`): an amplifier on optical doesn't, and volume and
+ * mute requests then don't take (they didn't on a C6 with its sound on optical). Outputs that
+ * include the TV's own speaker always can. `refused`: the outputs whose volume or mute the TV
+ * turned down on this connection, for a firmware that doesn't say.
+ */
+export function canSetVolume(volume, refused = new Set()) {
+  if (!volume) return false;
+  const output = volume.soundOutput ?? "tv_speaker";
+  if (output.startsWith("tv_")) return true;
+  if (volume.syncable === false) return false;
+  return !refused.has(output);
 }
 
 /** The app id webOS gives an input on screen: HDMI_2 → com.webos.app.hdmi2. */
@@ -101,7 +118,7 @@ export class Tv extends EventEmitter {
   // Readings, all from the current connection
   link = "unconfigured"; // unconfigured | unpaired | connecting | online | offline
   power = null; // { state, processing } as the TV reports it
-  volume = null; // { level, muted, soundOutput }
+  volume = null; // { level, muted, soundOutput, syncable, adjustable }: see canSetVolume
   appId = null; // what is on screen: an app, or an input's app (com.webos.app.hdmi1)
   inputs = null; // the TV's list of HDMI inputs; kept after the connection goes, for the settings panel
   systemInfo = null; // model name and the like; kept as well
@@ -122,6 +139,7 @@ export class Tv extends EventEmitter {
   #wakePromise = null;
   #pairPromise = null;
   #powerRecheck = null;
+  #refused = new Set(); // sound outputs whose volume or mute the TV turned down on this connection
 
   /**
    * `wakeTargets`: fixed [{ address, port }] for Wake-on-LAN instead of the broadcasts (tests).
@@ -356,11 +374,31 @@ export class Tv extends EventEmitter {
 
   async setVolume(level) {
     const volume = Math.max(0, Math.min(100, Math.round(level)));
-    await this.#requireOn().request(URI.setVolume, { volume });
+    await this.#setAudio(URI.setVolume, { volume });
   }
 
   async setMute(muted) {
-    await this.#requireOn().request(URI.setMute, { mute: Boolean(muted) });
+    await this.#setAudio(URI.setMute, { mute: Boolean(muted) });
+  }
+
+  /**
+   * A volume or mute request. When the TV turns one down for a sound output that isn't its own
+   * speaker, the volume there is set on the device at the other end: that is remembered, so
+   * volume.adjustable says so and the dial stops asking.
+   */
+  async #setAudio(uri, payload) {
+    const conn = this.#requireOn();
+    try {
+      await conn.request(uri, payload);
+    } catch (err) {
+      const output = this.volume?.soundOutput;
+      if (output && !output.startsWith("tv_") && (err.code === "FAILED" || err.code === "NOT_FOUND")) {
+        this.#log.info(`The TV can't set the volume with its sound on ${output}: ${err.message}`);
+        this.#refused.add(output);
+        this.#mergeVolume({ soundOutput: output });
+      }
+      throw err;
+    }
   }
 
   // ---- Connection ---------------------------------------------------------------
@@ -449,7 +487,8 @@ export class Tv extends EventEmitter {
   async #read(conn) {
     const results = await Promise.allSettled([
       conn.subscribe(URI.power, {}, (p) => this.#setPower(p)),
-      conn.subscribe(URI.volume, {}, (p) => this.#mergeVolume(parseVolume(p))),
+      // each answer is the whole status: a flag it no longer carries is unknown, not still true
+      conn.subscribe(URI.volume, {}, (p) => this.#mergeVolume({ syncable: undefined, ...parseVolume(p) })),
       conn.subscribe(URI.audioStatus, {}, (p) => typeof p.mute === "boolean" && this.#mergeVolume({ muted: p.mute })),
       conn.subscribe(URI.foregroundApp, {}, (p) => {
         this.appId = p.appId || null;
@@ -473,7 +512,8 @@ export class Tv extends EventEmitter {
 
   #mergeVolume(part) {
     if (Object.keys(part).length === 0) return;
-    this.volume = { level: null, muted: false, soundOutput: null, ...this.volume, ...part };
+    const volume = { level: null, muted: false, soundOutput: null, ...this.volume, ...part };
+    this.volume = { ...volume, adjustable: canSetVolume(volume, this.#refused) };
     this.#changed("volume");
   }
 
@@ -504,6 +544,7 @@ export class Tv extends EventEmitter {
     this.power = null;
     this.volume = null;
     this.appId = null;
+    this.#refused.clear();
   }
 
   #setLink(link) {

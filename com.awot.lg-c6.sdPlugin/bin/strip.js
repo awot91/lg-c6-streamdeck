@@ -53,6 +53,13 @@ export function volumeFeedback(s, k = {}) {
   if (s.waking) return strip({ icon: "speaker", iconColor: COLORS.amber, value: "Waking…", valueColor: AMBER_TEXT, size: 20 });
   if (!s.isOn) return strip({ icon: "speaker", iconColor: COLORS.dim, value: "Off", valueColor: DIMMED, size: 24, sub: "TV is off", subColor: DIMMED });
 
+  // The sound goes to a device that doesn't follow the TV's volume (an amplifier on optical):
+  // the TV can't change what you hear, so the dial doesn't pretend to.
+  if (s.volume?.adjustable === false) {
+    const optical = s.volume.soundOutput === "external_optical";
+    return strip({ icon: optical ? "optical" : "speaker", iconColor: COLORS.idle, value: soundOutputLabel(s.volume.soundOutput) || "External", size: 20, sub: "Set it on the amp" });
+  }
+
   const level = claim?.level ?? s.volume?.level ?? null;
   const muted = claim?.muted ?? s.volume?.muted ?? false;
   const sub = soundOutputLabel(s.volume?.soundOutput);

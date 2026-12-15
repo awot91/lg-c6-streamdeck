@@ -1,6 +1,6 @@
 {
   "name": "com.awot.lg-c6",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Stream Deck + plugin for an LG C6 OLED (webOS 26): power with Wake-on-LAN, HDMI inputs, TV volume dial",
   "type": "module",

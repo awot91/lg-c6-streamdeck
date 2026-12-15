@@ -16,7 +16,7 @@ What is new in each version is in [CHANGELOG.md](CHANGELOG.md); how the plugin w
 |---|---|---|
 | **Power** | Key | Turns the TV off, or on with Wake-on-LAN. Shows **On**, **Standby**, **Waking…** (with a ring that fills while it waits) and **Offline** (it did not come on). On a new setup it shows **Set up** or **Pair TV**, and a press pairs. |
 | **Input** | Key | Switches to one HDMI input. You pick the input, a label and a symbol (HDMI plug, laptop, game controller, streaming box). The key is lit, with a cyan bar, while its input is on screen, also when you switch with the TV's remote. Pressed while the TV is off, it turns the TV on first and then switches. |
-| **TV Volume** | Dial | Turn for the TV's volume (1, 2 or 5 steps per tick); press the dial or tap the strip to mute. Turning while muted unmutes. The strip shows the TV's own level, live, also when the remote changes it, and names the sound output when it isn't the TV's speakers (*Optical out*, *HDMI ARC*…). |
+| **TV Volume** | Dial | Turn for the TV's volume (1, 2 or 5 steps per tick); press the dial or tap the strip to mute. Turning while muted unmutes. The strip shows the TV's own level, live, also when the remote changes it, and names the sound output when it isn't the TV's speakers (*Optical out*, *HDMI ARC*…). When the sound goes to a device that sets its own level, such as an amplifier on optical, the TV can't change what you hear: the strip says *Set it on the amp* and the dial rests. |
 
 The keys react the moment they are pressed and are then corrected by what the TV reports. A press that fails puts the Stream Deck app's warning triangle on the key, and the reason is in the log.
 
@@ -54,7 +54,7 @@ Log file: `%APPDATA%\Elgato\StreamDeck\Plugins\com.awot.lg-c6.sdPlugin\logs\com.
 | **Pair failed** | Somebody chose *Deny*, or nobody answered within the two minutes the TV shows its prompt. The TV's own words are in the log. Press again. |
 | The keys say **Pair TV** again after a TV update | Firmware updates and factory resets can make the TV forget its pairings. Press the key and choose *Allow*. The plugin never puts the prompt up by itself. |
 | Power on: **Waking…**, then **Offline** | *Turn on via Wi-Fi* is off; the PC and the TV are on different networks; or the TV's MAC address is not known yet (the settings panel says so). Some energy-saving settings cut the TV's network in standby. |
-| The strip says **Optical out** and turning the dial changes nothing you hear | The TV's sound goes to an amplifier over optical, and the level is set there. |
+| The strip says **Optical out** and **Set it on the amp** | The TV's sound goes to an amplifier over optical, which sets the level itself; the TV doesn't set volume or mute for it. Turn the volume on the amplifier. To use the dial, set the TV's *Sound Out* to its speakers. |
 | An Input key never lights up | An app is in front (Netflix, the home screen): then no input is on screen. Otherwise pick the input again from the list in the key's settings. |
 | Everything shows **Standby** although the TV is on | The address is wrong, or the TV is on another network. The status line in the settings panel says what the plugin sees. |
 
