@@ -1,0 +1,122 @@
+# How the plugin works, and why
+
+The plugin connects a Stream Deck, which sends events and draws what it is told, with a TV that is switched off most of the time and, while it is on, can be changed with its own remote at any moment. So what the plugin knows about the TV is always a *reading*, and the TV is often simply not there.
+
+```
+Stream Deck app ⇄ plugin.js ⇄ tv.js ⇄ ssap.js ⇄ WebSocket, wss port 3001 ⇄ LG C6
+                  actions,     state,   protocol
+                  painting     retries     └── wol.js ⇄ UDP broadcast, port 9 ──┘
+```
+
+- **ssap.js** turns "ask the TV this" into JSON messages and back. Each request carries an id of the plugin's choosing and the TV answers under that id, in any order. It knows nothing about keys.
+- **tv.js** keeps one connection open while it can, holds the readings the TV pushes (power, volume, mute, what is on screen), and is the only way anything acts on the TV.
+- **plugin.js** translates: a key press becomes an operation on `tv`, and every change in `tv` repaints the deck. What a key shows is decided in **faces.js** and **strip.js** from one snapshot of the TV; painting never asks the TV anything, so it is instant.
+
+## The protocol on one page
+
+SSAP ("Simple Service Access Protocol") is what LG's own phone app speaks. It is a WebSocket on port 3001 with TLS; the TV's certificate is self-signed. Every message is JSON: `{ id, type, uri, payload }`.
+
+- `request` → one `response` (or `error`) under the same id: `ssap://audio/setVolume {"volume": 20}`.
+- `subscribe` → a `response` now and another one every time the value changes: `ssap://audio/getVolume`. This is why the strip follows the TV's remote without polling.
+- Before anything else, a connection goes through a handshake: `hello`, then `system/getSystemInfo` (newer webOS wants that before the registration), then `register`. With a client key from an earlier pairing the TV answers `registered` at once. Without one it answers `response` with `pairingType: "PROMPT"`, shows its Allow prompt, and the real answer (`registered` with a new key, or an error) comes when somebody presses a button on the remote, or after 120 s.
+- Nothing but the system info is answered before the registration.
+
+The endpoints v1 uses: `tvpower/power/getPowerState`, `audio/getVolume`, `audio/getStatus` (mute), `applicationManager/getForegroundAppInfo` (what is on screen), `connectionmanager/getinfo` (the MAC addresses), `tv/getExternalInputList`, `tv/switchInput`, `system.launcher/launch`, `audio/setVolume`, `audio/setMute`, `system/turnOff`.
+
+## Decisions
+
+### 1. A small client of our own, not a library
+
+The protocol is small: a handshake, requests matched by id, subscriptions. `ssap.js` is about three hundred lines with its comments, tested against the simulated TV. The libraries that exist (lgtv2 for Node, aiowebostv in Python) are good, and they are where this one's endpoint list was checked. But each had LG's signed registration manifest built in, so when webOS 26 started refusing it in August 2026 (decision 2), all of them stopped pairing with webOS 26 sets until they shipped a fix. The fix itself was a few lines. Owning the part that broke is the point.
+
+*What a library would have given:* reconnection, the pointer socket for remote buttons, years of edge cases. The first is in `tv.js` with tests; the second comes with the remote-button keys (v1.1); the third is why the endpoint list follows Home Assistant's client.
+
+### 2. The registration is unsigned, and asks for more than v1 uses
+
+Since 2014 every third-party client has sent the same manifest, signed with an LG test certificate (`com.lge.test`). webOS 26 firmware from about August 2026 refuses it before any prompt: `403 Pairing rejected: blacklisted certificate detected`. Without the `signed` block and `signatures` the TV shows its normal prompt. The price is the permissions only a signature unlocks, `WRITE_SETTINGS` above all (picture and sound settings). Nothing in v1 needs them.
+
+The permission list is not trimmed to what v1 uses, which would be the least-privilege choice. The TV asks again whenever the list changes, so asking for what the planned keys need means one pairing per TV instead of one per release. And a permission left out fails only on a real TV, where the tests cannot see it. The list is the one Home Assistant's client sends to webOS 26 sets, which is known to pair.
+
+### 3. A reconnect never puts the prompt up
+
+When the TV is reset or a firmware update drops its pairings, the stored key is no longer known and the TV answers a reconnect with its prompt. Left alone, the retry loop would put that prompt on the screen every few seconds, for as long as the TV is on. So `handshake()` takes `allowPrompt`, and only a press of a key (or the panel's Pair button) sets it. A reconnect that meets a prompt fails with `KEY_REJECTED`, the connection is closed, the key is forgotten and the keys say **Pair TV**. The tests count the prompts.
+
+### 4. Off is a state, not an error
+
+The TV is off every night. "Cannot be reached" is something `tv` *is* (`link: "offline"`), and the connection is tried again after 1, 2, 3, 5, 8, 13, 20 and then every 30 seconds, or every second while the plugin is waking the TV. Only something the user did can flash a warning.
+
+- **Readings go with the connection.** When it closes, power, volume and the app on screen are dropped, not kept as if still true. A key never shows a reading from a connection that is gone.
+- **A TV can vanish without closing.** One that loses power or drops off Wi-Fi leaves the TCP connection open on our side. A ping goes out every 10 seconds; no pong by the next one and the connection is dropped.
+- **A TV in standby answers nothing at all**, so connecting gives up after 3 seconds instead of waiting out the operating system's TCP timeout (about 21 seconds on Windows), which would stall the loop.
+- **"On" is the TV's own rule set**, the same as Home Assistant's: *Active Standby* and *Suspend* are off; *Screen Off* is on (the sound still plays); and a shutdown is announced in `processing` ("Request Power Off") while the state still says *Active*, so that counts as off already. With Quick Start+ the TV stays connected in Active Standby, which is why "connected" and "on" are separate (`online` and `isOn`).
+
+### 5. Wake-on-LAN is judged by the TV turning up
+
+A magic packet gets no answer. So `wake()` sends it, keeps the connection loop on its fast pace, sends again every 5 seconds, and resolves when the TV is connected and on, or gives up after 40 seconds (**Offline**). Two concurrent wakes share one promise.
+
+- **The MAC address comes from the TV**, from `connectionmanager/getinfo`, both the wired and the Wi-Fi one, the first time the plugin reaches it. Nobody has to find it in a menu.
+- **The packet goes everywhere it might be needed.** Windows sends `255.255.255.255` out of one network adapter only, and on a PC with a VPN or Hyper-V that is not always the one the TV is on. So it also goes to the broadcast address of every local network and to the TV's last known address. Extra copies cost nothing.
+
+### 6. Painting is a function of one snapshot
+
+`faces.js` and `strip.js` take `tv.snapshot()` and what the key itself is doing and return what it shows. No I/O and no clock of their own, so `test/units.mjs` walks through every state of every key without a TV, and the e2e tests read the face back out of the image the plugin sent.
+
+**The request is shown over the reading** (as in the Element IV plugin, decision 4 there). A press of an Input key lights it at once, before the TV confirms; it places a *claim* ("show HDMI 2 as on screen until …"), and painting looks at claims first and readings second. When the claim runs out, the TV's word shows again; if the switch failed, the key goes back by itself with nothing to undo.
+
+### 7. The dial sends the latest level, not every tick
+
+A fast spin produces more ticks than the TV answers requests. Queueing a request per tick would leave the TV catching up for seconds after the hand has stopped. Instead the ticks add up in the claim, one request is in flight at a time, and when it returns only the newest level goes out. The e2e test turns the dial 20 ticks and checks that fewer than 20 requests arrived.
+
+Turning a muted dial unmutes first, as the remote does: a dial that moves while the sound stays off looks broken.
+
+### 8. The plugin owns the pairing record, and repairs it
+
+The client key, the address it belongs to and the learned MAC addresses live in the Stream Deck app's global settings, not in a file in the plugin folder: an update replaces that folder, and the app's settings survive it. They are one object shared with the settings panels, and a panel writes back everything as it last saw it. A panel opened before pairing would put back a record without the key. The plugin is the only one that changes that record, so whenever it is handed a different one for the same address, it writes its own again: the owner repairs (Element IV plugin, decision 7). A new address is a new TV, and its pairing starts from nothing.
+
+The key is a credential of sorts: whoever has it can control the TV from the local network without a prompt. It is never written to the log; the e2e test checks.
+
+### 9. TLS without verification, knowingly
+
+The TV's certificate is self-signed and differs from TV to TV, so there is nothing to verify it against, and the third-party clients skip the check. The connection is still encrypted, which keeps out somebody merely listening on the network. It does not keep out somebody on the same network who can impersonate the TV; that person could capture the client key. On a home network that is an accepted risk.
+
+The next step would be to remember the TV's certificate fingerprint at pairing and refuse a different one later (trust on first use). It is not in v1 because a firmware update or a reset may give the TV a new certificate, and the plugin would then need a way to ask "trust this one?". That is UI, and it belongs with real-TV experience of how often it happens.
+
+### 10. One drawing for every key, checked as a picture
+
+Every key face is SVG from one function (`key-image.js`), so the live keys, the action-list icons, the keys' first look and `docs/keys.png` cannot drift apart; `test/looks.mjs` fails if a committed image no longer matches the code. It also renders each state with a real SVG renderer and looks at the pixels that carry the state: the cyan bar of a lit input, the red dot of Offline, the amber ring of Waking. The SVG sticks to what any renderer draws the same way (no CSS, no filters, no `pathLength`), and the text uses the system's font.
+
+## How it is tested
+
+There is no TV in a test run, so the tests build one. `test/rig/sim-tv.mjs` is a C6 as far as the plugin can tell: wss with a self-signed certificate, the handshake, the webOS 26 rule that refuses a signed manifest, prompts that are allowed, denied or ignored, readings pushed to subscribers, power states with and without Quick Start+, a TV that is off and resets connections, Wake-on-LAN on a UDP port that only its own MAC addresses wake. `test/rig/mock-streamdeck.mjs` plays the Stream Deck app, as in the Element IV plugin.
+
+- **`e2e.mjs`** starts the **real plugin process** between the two and checks what the keys and the strip show, situation by situation: pairing from a key and from the panel, a refused pairing, inputs that follow the remote, the dial, power off and on, waking from an Input key, a TV that does not wake, a panel writing back an old record, a TV that forgot the pairing, a TV that goes away in the middle of a request.
+- **`ssap.mjs`** runs the protocol and the TV layer on their own against the simulated TV: the order of the handshake, answers out of order, timeouts, a TV that stops answering pings.
+- **`units.mjs`** and **`looks.mjs`**: the pure parts, and the images.
+
+Every push runs all of it on Windows and Linux. `PLUGIN=<folder> node test/e2e.mjs` runs the e2e checks against another copy of the plugin folder; against the installer's contents, which have the production libraries only, it catches a test-only library used at run time. v0.1.0's installer passed that way.
+
+**What this cannot show** is where the simulation is wrong about the real TV. The things to watch on the first run, with the log open:
+
+- the prompt and the `registered` answer with the unsigned manifest on this exact firmware;
+- the input ids (`HDMI_1` …) and their app ids, and whether `switchInput` is accepted or the launcher fallback is used;
+- the shape of the volume reading on webOS 26, and the sound output's name with the optical cable connected;
+- whether `connectionmanager/getinfo` is answered with the unsigned permissions (if not, the MAC address has to be typed once);
+- how long the TV takes from a magic packet to accepting connections, with and without Quick Start+.
+
+## Questions worth having an answer to
+
+**Why the network and not HDMI-CEC?** A PC's graphics card doesn't speak CEC, and the laptop is connected to the TV by HDMI only for some of the time. The network reaches the TV whatever is plugged in, and it can read the TV's state back, which CEC from a PC can't.
+
+**Why not LG's cloud (ThinQ)?** Every press would go to a server and back, it would stop working when the internet does, and it needs an account. The TV is a few metres away.
+
+**How does an Input key know its input is on screen?** webOS runs each input as an app (`com.webos.app.hdmi2`), and the plugin subscribes to the app in front. One subscription lights every Input key, and it follows the remote too.
+
+**What if two keys are pressed at once?** Pairing and waking are each one promise shared by everyone who asks; a second press joins the first. The dial coalesces (decision 7). Switching inputs twice quickly sends both, and the TV's answer about what is on screen settles which key is lit.
+
+**What happens when the computer sleeps?** The connection dies with it. When Stream Deck reports that the system woke up, the plugin tries again at once instead of waiting out the backoff.
+
+**Why is Screen Off counted as on?** The TV is running and the sound plays; the Power key should turn it off, not on. (The Screen key in v1.1 is what turns the screen back on.)
+
+**What would break first with two TVs?** There is one `Tv` and one address in the global settings. Every key would need a setting for which TV it means, and `tv.js` would become a map of them. Nothing below `tv.js` would change.
+
+**Why plain JavaScript?** The Stream Deck app runs the plugin folder as it is, so there is no build step that could differ between a developer's machine and the installer, and the code is the same as the Element IV plugin's. The types live in the names and in the tests.

@@ -1,0 +1,337 @@
+// The protocol layer (bin/ssap.js) and the TV layer (bin/tv.js) against the simulated TV
+// (rig/sim-tv.mjs), with no Stream Deck involved. Run: node test/ssap.mjs [filter]
+
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { SsapConnection } from "../com.awot.lg-c6.sdPlugin/bin/ssap.js";
+import { Tv } from "../com.awot.lg-c6.sdPlugin/bin/tv.js";
+import { BLACKLISTED, DENIED, MACS, SimTv } from "./rig/sim-tv.mjs";
+
+const require = createRequire(new URL("../com.awot.lg-c6.sdPlugin/package.json", import.meta.url));
+const WebSocket = require("ws");
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const quiet = { debug() {}, info() {}, warn() {}, error() {} };
+const open = (sim, timeouts) => SsapConnection.open("127.0.0.1", { port: sim.port, log: quiet, timeouts });
+async function until(check, ms = 3000, what = "the condition") {
+  const end = Date.now() + ms;
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await sleep(5);
+  }
+}
+
+const checks = [];
+const check = (name, run) => checks.push({ name, run });
+
+// ---- ssap.js ------------------------------------------------------------------------------
+
+check("handshake: hello, then system info, then an unsigned registration; the prompt; the key", async (sim) => {
+  const conn = await open(sim);
+  let prompts = 0;
+  const { clientKey, systemInfo } = await conn.handshake({ allowPrompt: true, onPrompt: () => prompts++ });
+  assert.equal(prompts, 1);
+  assert.ok(sim.keys.has(clientKey), "the TV knows the key it gave");
+  assert.equal(systemInfo.modelName, "OLED48C6PUA");
+  assert.deepEqual(sim.received.slice(0, 3).map((m) => m.type === "request" ? m.uri : m.type), ["hello", "system/getSystemInfo", "register"]);
+  assert.deepEqual(sim.registrations, [{ withKey: false, signed: false, outcome: "prompt" }]);
+  conn.close();
+});
+
+check("the simulator is as strict as webOS 26: a signed manifest is refused before any prompt", async (sim) => {
+  const ws = new WebSocket(`wss://127.0.0.1:${sim.port}`, { rejectUnauthorized: false });
+  await new Promise((r) => ws.once("open", r));
+  const answer = new Promise((r) => ws.once("message", (m) => r(JSON.parse(m))));
+  ws.send(JSON.stringify({ id: "register", type: "register", payload: { pairingType: "PROMPT", manifest: { manifestVersion: 1, permissions: ["CONTROL_POWER"], signatures: [{ signature: "x", signatureVersion: 1 }], signed: { appId: "com.lge.test" } } } }));
+  const msg = await answer;
+  assert.equal(msg.type, "error");
+  assert.equal(msg.error, BLACKLISTED);
+  assert.equal(sim.prompts, 0);
+  ws.close();
+});
+
+check("a key the TV knows gets in without a prompt", async (sim) => {
+  sim.keys.add("known-key");
+  const conn = await open(sim);
+  const { clientKey } = await conn.handshake({ clientKey: "known-key" });
+  assert.equal(clientKey, "known-key");
+  assert.equal(sim.prompts, 0);
+  conn.close();
+});
+
+check("a reconnect that meets the prompt (the TV forgot us) fails with KEY_REJECTED", async (sim) => {
+  const conn = await open(sim);
+  await assert.rejects(conn.handshake({ clientKey: "forgotten-key" }), { code: "KEY_REJECTED" });
+  conn.close();
+});
+
+check("a refused pairing brings back the TV's own words", async (sim) => {
+  sim.answer = "deny";
+  const conn = await open(sim);
+  await assert.rejects(conn.handshake({ allowPrompt: true }), { code: "PAIR_REFUSED", message: DENIED });
+  conn.close();
+});
+
+check("a prompt nobody answers ends in PAIR_TIMEOUT", async (sim) => {
+  sim.answer = "ignore";
+  const conn = await open(sim, { pairing: 300 });
+  const t0 = Date.now();
+  await assert.rejects(conn.handshake({ allowPrompt: true }), { code: "PAIR_TIMEOUT" });
+  assert.ok(Date.now() - t0 < 2000);
+  conn.close();
+});
+
+check("answers that come back out of order reach the right callers", async (sim) => {
+  sim.keys.add("k");
+  const conn = await open(sim);
+  await conn.handshake({ clientKey: "k" });
+  sim.delays["tv/getExternalInputList"] = 120; // the first request answers last
+  const [inputs, info] = await Promise.all([conn.request("tv/getExternalInputList"), conn.request("com.webos.service.connectionmanager/getinfo")]);
+  assert.equal(inputs.devices.length, 4);
+  assert.equal(info.wiredInfo.macAddress, MACS.wired);
+  conn.close();
+});
+
+check("a subscription gets the first answer and every later change", async (sim) => {
+  sim.keys.add("k");
+  const conn = await open(sim);
+  await conn.handshake({ clientKey: "k" });
+  const seen = [];
+  const first = await conn.subscribe("audio/getVolume", {}, (p) => seen.push(p.volumeStatus.volume));
+  assert.equal(first.volumeStatus.volume, 12);
+  sim.setVolume(30);
+  sim.setVolume(31);
+  await until(() => seen.length === 3, 2000, "two updates");
+  assert.deepEqual(seen, [12, 30, 31]);
+  conn.close();
+});
+
+check("errors by kind: an endpoint the firmware lacks, a refusal, a request nobody answers", async (sim) => {
+  sim.keys.add("k");
+  const conn = await open(sim, { request: 200 });
+  await conn.handshake({ clientKey: "k" });
+  await assert.rejects(conn.request("no/such/thing"), { code: "NOT_FOUND" });
+  await assert.rejects(conn.request("tv/switchInput", { inputId: "HDMI_9" }), { code: "FAILED" });
+  sim.swallow.add("audio/getStatus");
+  await assert.rejects(conn.request("audio/getStatus"), { code: "TIMEOUT" });
+  conn.close();
+});
+
+check("nothing is answered before the registration (why the handshake comes first)", async (sim) => {
+  const conn = await open(sim);
+  await assert.rejects(conn.request("audio/getVolume"), { code: "FAILED", message: /401/ });
+  conn.close();
+});
+
+check("a dropped connection ends what is waiting with CLOSED and says so", async (sim) => {
+  sim.keys.add("k");
+  const conn = await open(sim);
+  await conn.handshake({ clientKey: "k" });
+  sim.swallow.add("audio/getStatus");
+  const waiting = conn.request("audio/getStatus");
+  const closed = new Promise((r) => conn.once("close", r));
+  sim.dropConnections();
+  await assert.rejects(waiting, { code: "CLOSED" });
+  assert.equal((await closed).code, "CLOSED");
+  assert.throws(() => conn.fire("system/turnOff"), { code: "CLOSED" });
+});
+
+check("a TV that stops answering pings is dropped", async (sim) => {
+  sim.keys.add("k");
+  const conn = await open(sim, { heartbeat: 80 });
+  await conn.handshake({ clientKey: "k" });
+  sim.silentPings = true;
+  const closed = new Promise((r) => conn.once("close", r));
+  const t0 = Date.now();
+  await closed;
+  assert.ok(Date.now() - t0 < 1000, "within about two heartbeats");
+});
+
+check("a TV that is off is UNREACHABLE, quickly", async (sim) => {
+  sim.powerOff();
+  const t0 = Date.now();
+  await assert.rejects(open(sim), { code: "UNREACHABLE" });
+  assert.ok(Date.now() - t0 < 1500);
+});
+
+// ---- tv.js --------------------------------------------------------------------------------
+
+const newTv = (sim, options = {}) => new Tv({ log: quiet, wakeTargets: [{ address: "127.0.0.1", port: Number(sim.wolTarget.split(":")[1]) }], ...options });
+
+check("tv: pairs, then has its readings and learns the MAC addresses", async (sim) => {
+  const tv = newTv(sim);
+  const events = [];
+  tv.on("paired", (key) => events.push(["paired", key]));
+  tv.on("macs", (macs) => events.push(["macs", macs]));
+  tv.configure({ address: sim.address });
+  assert.equal(tv.link, "unpaired");
+  const key = await tv.pair();
+  assert.ok(sim.keys.has(key));
+  await until(() => tv.volume?.level === 12 && tv.appId && tv.power, 2000, "the readings");
+  assert.equal(tv.isOn, true);
+  assert.equal(tv.name, "LG OLED48C6PUA");
+  assert.deepEqual(events[0], ["paired", key]);
+  await until(() => events.some(([e]) => e === "macs"), 2000, "the MACs");
+  assert.deepEqual(tv.macs, [MACS.wired, MACS.wifi]);
+  tv.configure({ address: null });
+});
+
+check("tv: readings follow the TV, and go when the connection goes", async (sim) => {
+  sim.keys.add("k");
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await until(() => tv.isOn && tv.volume, 3000, "connected");
+  sim.setVolume(40);
+  sim.setMuted(true);
+  sim.setApp("com.webos.app.hdmi2");
+  await until(() => tv.volume.level === 40 && tv.volume.muted && tv.appId === "com.webos.app.hdmi2", 2000, "the changes");
+  sim.powerOff();
+  await until(() => tv.link === "offline", 2000, "offline");
+  assert.equal(tv.volume, null);
+  assert.equal(tv.appId, null);
+  assert.equal(tv.isOn, false);
+  tv.configure({ address: null });
+});
+
+check("tv: comes back by itself when the TV is turned on with its remote", async (sim) => {
+  sim.keys.add("k");
+  sim.powerOff();
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await sleep(300);
+  assert.equal(tv.isOn, false);
+  sim.powerOn();
+  await until(() => tv.isOn, 6000, "reconnected"); // the backoff is 1 s, 2 s, ... at the start
+  tv.configure({ address: null });
+});
+
+check("tv: wakes the TV with its learned MAC and resolves once it is on", async (sim) => {
+  sim.keys.add("k");
+  sim.powerOff();
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k", macs: [MACS.wired] });
+  await tv.wake();
+  assert.equal(tv.isOn, true);
+  assert.ok(sim.magicPackets >= 1);
+  assert.equal(tv.waking, null);
+  tv.configure({ address: null });
+});
+
+check("tv: Quick Start+ — connected in Active Standby is off, and waking turns it on", async (sim) => {
+  sim.keys.add("k");
+  sim.quickStart = true;
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k", macs: [MACS.wired] });
+  await until(() => tv.isOn, 3000, "on");
+  sim.powerOff();
+  await until(() => tv.power?.state === "Active Standby", 2000, "standby");
+  assert.equal(tv.online, true);
+  assert.equal(tv.isOn, false);
+  await tv.wake();
+  assert.equal(tv.isOn, true);
+  tv.configure({ address: null });
+});
+
+check("tv: a TV that does not wake ends in WAKE_TIMEOUT, with packets sent again meanwhile", async (sim) => {
+  sim.keys.add("k");
+  sim.wakeOnLan = false;
+  sim.powerOff();
+  const tv = newTv(sim, { wakeTimeoutMs: 1200 });
+  tv.configure({ address: sim.address, clientKey: "k", macs: [MACS.wired] });
+  await assert.rejects(tv.wake(), { code: "WAKE_TIMEOUT" });
+  assert.equal(tv.problem.code, "WAKE_TIMEOUT");
+  assert.ok(sim.magicPackets >= 3, "one round of three at least");
+  tv.configure({ address: null });
+});
+
+check("tv: no MAC known, no wake-up, and a reason", async (sim) => {
+  sim.keys.add("k");
+  sim.powerOff();
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await assert.rejects(tv.wake(), { code: "NO_MAC" });
+  tv.configure({ address: null });
+});
+
+check("tv: a TV that forgot the pairing: unpaired, once, and no prompt loop", async (sim) => {
+  sim.keys.add("k");
+  const tv = newTv(sim);
+  let unpaired = 0;
+  tv.on("unpaired", () => unpaired++);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await until(() => tv.isOn, 3000, "on");
+  sim.forgetPairings();
+  sim.dropConnections();
+  await until(() => tv.link === "unpaired", 4000, "unpaired");
+  const prompts = sim.prompts;
+  await sleep(2500); // the backoff would have tried again by now
+  assert.equal(unpaired, 1);
+  assert.equal(sim.prompts, prompts, "no further prompts");
+  assert.equal(tv.clientKey, null);
+  tv.configure({ address: null });
+});
+
+check("tv: power off, switch inputs (retrying a TV that refuses for a moment), volume and mute", async (sim) => {
+  sim.keys.add("k");
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await until(() => tv.isOn && tv.volume, 3000, "on");
+  sim.failSwitchInput = 1;
+  await tv.switchInput("HDMI_2");
+  assert.equal(sim.appId, "com.webos.app.hdmi2");
+  await tv.setVolume(33);
+  await tv.setMute(true);
+  assert.equal(sim.volume, 33);
+  assert.equal(sim.muted, true);
+  assert.equal(await tv.powerOff(), true);
+  assert.equal(tv.isOn, false, "off at once, before the TV has gone");
+  await assert.rejects(tv.setVolume(10), { code: "OFF" }, "connected, but off: nothing to change");
+  await until(() => tv.link === "offline", 2000, "the TV gone");
+  assert.equal(await tv.powerOff(), false, "off already: nothing to do");
+  await assert.rejects(tv.setVolume(10), { code: "OFFLINE" });
+  tv.configure({ address: null });
+});
+
+check("tv: switching an input that keeps being refused opens the input's app instead", async (sim) => {
+  sim.keys.add("k");
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await until(() => tv.isOn, 3000, "on");
+  sim.failSwitchInput = 5;
+  await tv.switchInput("HDMI_2");
+  assert.equal(sim.appId, "com.webos.app.hdmi2");
+  assert.ok(sim.received.some((m) => m.uri === "system.launcher/launch"));
+  tv.configure({ address: null });
+});
+
+check("tv: changing the address drops the old TV and its readings", async (sim) => {
+  sim.keys.add("k");
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await until(() => tv.isOn, 3000, "on");
+  tv.configure({ address: "127.0.0.1:1", clientKey: null });
+  assert.equal(tv.link, "unpaired");
+  assert.equal(tv.isOn, false);
+  await until(() => sim.clientCount === 0, 2000, "the old connection closed");
+  tv.configure({ address: null });
+});
+
+// ---- Runner -------------------------------------------------------------------------------
+
+const filter = process.argv[2]?.toLowerCase();
+let failed = 0;
+const started = Date.now();
+for (const { name, run } of checks.filter((c) => !filter || c.name.toLowerCase().includes(filter))) {
+  const sim = await new SimTv().start();
+  try {
+    await run(sim);
+    console.log(`ok    ${name}`);
+  } catch (err) {
+    failed++;
+    console.log(`FAIL  ${name}\n    ${err.stack}`);
+  } finally {
+    await sim.stop();
+  }
+}
+console.log(`\n${failed ? `${failed} failed` : "all passed"} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+process.exit(failed ? 1 : 0);

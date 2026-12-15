@@ -1,0 +1,7 @@
+# Left out of the installer (same syntax as .gitignore).
+
+# The Stream Deck library's own documentation: pictures the plugin never opens.
+node_modules/@elgato/streamdeck/docs/
+
+# Written by the plugin while it runs.
+logs/

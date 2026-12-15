@@ -1,0 +1,16 @@
+{
+  "name": "com.awot.lg-c6",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Stream Deck + plugin for an LG C6 OLED (webOS 26): power with Wake-on-LAN, HDMI inputs, TV volume dial",
+  "type": "module",
+  "main": "bin/plugin.js",
+  "dependencies": {
+    "@elgato/streamdeck": "^3.0.8",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "selfsigned": "^5.5.0"
+  }
+}

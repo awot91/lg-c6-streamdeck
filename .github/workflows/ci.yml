@@ -1,0 +1,105 @@
+# Every push: all test suites on Windows (where the plugin lives) and on Linux, then the
+# installer is built. A tag such as v0.1.0: the same, and the installer is attached to a
+# release of that name (a pre-release while the version is 0.x).
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PLUGIN_DIR: com.awot.lg-c6.sdPlugin
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - name: Leave line endings as they are
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24 # the version the Stream Deck app runs the plugin with (manifest.json)
+          cache: npm
+          cache-dependency-path: ${{ env.PLUGIN_DIR }}/package-lock.json
+      - name: Install the plugin's libraries
+        working-directory: ${{ env.PLUGIN_DIR }}
+        run: npm ci
+      - name: Manifest and layout
+        run: npx --yes @elgato/cli@1 validate "$PLUGIN_DIR" --no-update-check
+      - name: Registration, Wake-on-LAN, parsers, what the keys show
+        run: node test/units.mjs
+      - name: Key images
+        run: node test/looks.mjs
+      - name: Protocol and TV layer, against the simulated TV
+        run: node test/ssap.mjs
+      - name: End to end, the real plugin between a mock Stream Deck and the simulated TV
+        run: node test/e2e.mjs
+        env:
+          JOBS: "2" # the runners have two cores
+
+  installer:
+    name: Installer
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # to attach the installer to a release; only a version tag gets that far
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ${{ env.PLUGIN_DIR }}/package-lock.json
+      - name: A version tag has to be the version in manifest.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(node -p "require('./$PLUGIN_DIR/manifest.json').Version")
+          if [ "v${version%.0}" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but manifest.json says $version"
+            exit 1
+          fi
+      - name: Install the plugin's libraries (without the test-only ones)
+        working-directory: ${{ env.PLUGIN_DIR }}
+        run: npm ci --omit=dev
+      - name: Build the installer
+        run: |
+          mkdir dist
+          npx --yes @elgato/cli@1 pack "$PLUGIN_DIR" --output dist --no-update-check --no-file-list
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/*.streamDeckPlugin
+      - name: "For a version tag: attach it to a release of that name"
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # the release's text is this version's part of the changelog
+          awk -v heading="## ${GITHUB_REF_NAME#v}" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          pre=""
+          case "$GITHUB_REF_NAME" in v0.*) pre="--prerelease" ;; esac
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/*.streamDeckPlugin --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.streamDeckPlugin --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag $pre
+          fi

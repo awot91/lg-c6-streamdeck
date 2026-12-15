@@ -1,0 +1,89 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "com.awot.lg-c6",
+  "Name": "LG C6",
+  "Version": "0.1.0.0",
+  "Author": "Awot",
+  "Description": "Control an LG C6 OLED (webOS 26) from Stream Deck: power with Wake-on-LAN, HDMI input keys that show what is on screen, and a TV volume dial with mute.",
+  "Category": "LG C6",
+  "CategoryIcon": "imgs/plugin/category-icon",
+  "Icon": "imgs/plugin/marketplace",
+  "CodePath": "bin/plugin.js",
+  "SDKVersion": 3,
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    },
+    {
+      "Platform": "mac",
+      "MinimumVersion": "13"
+    }
+  ],
+  "Nodejs": {
+    "Version": "24"
+  },
+  "Actions": [
+    {
+      "Name": "Power",
+      "UUID": "com.awot.lg-c6.power",
+      "Icon": "imgs/actions/power/icon",
+      "Tooltip": "Turns the TV off, or on with Wake-on-LAN. The first press on a new setup pairs with the TV.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "ui/key.html",
+      "States": [
+        {
+          "Image": "imgs/actions/power/key"
+        }
+      ]
+    },
+    {
+      "Name": "Input",
+      "UUID": "com.awot.lg-c6.input",
+      "Icon": "imgs/actions/input/icon",
+      "Tooltip": "Switches the TV to one HDMI input, turning it on first if needed. Lit while that input is on screen.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "ui/key.html",
+      "States": [
+        {
+          "Image": "imgs/actions/input/key"
+        }
+      ]
+    },
+    {
+      "Name": "TV Volume",
+      "UUID": "com.awot.lg-c6.volume",
+      "Icon": "imgs/actions/volume/icon",
+      "Tooltip": "Turn for the TV's volume, press or tap to mute. The strip shows the TV's own level, also when it is changed with the remote.",
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "layouts/volume.json",
+        "Icon": "imgs/actions/volume/encoder",
+        "TriggerDescription": {
+          "Rotate": "TV volume",
+          "Push": "Mute / unmute",
+          "Touch": "Mute / unmute"
+        }
+      },
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "ui/volume.html",
+      "States": [
+        {
+          "Image": "imgs/actions/volume/key"
+        }
+      ]
+    }
+  ]
+}

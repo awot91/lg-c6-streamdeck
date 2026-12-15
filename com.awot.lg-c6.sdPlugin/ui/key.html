@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <script src="sdpi-components.js"></script>
+    <script src="panel.js"></script>
+    <script src="setup.js"></script>
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <!-- ===== Input ===== -->
+    <div data-for="input" hidden>
+      <sdpi-item label="HDMI input">
+        <sdpi-select setting="input" datasource="getInputs" loading="Asking the TV…" placeholder="HDMI 1 (default)" show-refresh></sdpi-select>
+      </sdpi-item>
+      <sdpi-item label="Label">
+        <sdpi-textfield setting="label" placeholder="HDMI 1" maxlength="13"></sdpi-textfield>
+      </sdpi-item>
+      <sdpi-item label="Symbol">
+        <sdpi-select setting="glyph" placeholder="HDMI plug (default)">
+          <option value="hdmi">HDMI plug</option>
+          <option value="laptop">Laptop</option>
+          <option value="gamepad">Game controller</option>
+          <option value="box">Streaming box</option>
+        </sdpi-select>
+      </sdpi-item>
+      <div class="note">
+        The key lights up while this input is on screen, also when you switch with the TV's own remote. Pressed while the
+        TV is off, it turns the TV on first. The list shows the names the TV has for its inputs once it has been reached.
+      </div>
+    </div>
+
+    <!-- ===== Power ===== -->
+    <div data-for="power" hidden>
+      <div class="note">Press to turn the TV off, or on with Wake-on-LAN. The first press on a new setup pairs instead.</div>
+    </div>
+
+    <!-- tv:start (the same in key.html and volume.html; test/units.mjs checks) -->
+    <div class="heading">TV (shared by all LG C6 keys and dials)</div>
+    <sdpi-item label="IP address">
+      <sdpi-textfield setting="host" global placeholder="e.g. 192.168.1.50"></sdpi-textfield>
+    </sdpi-item>
+    <sdpi-item label="Pairing">
+      <sdpi-button id="pair">Pair with the TV</sdpi-button>
+    </sdpi-item>
+    <div class="status" id="status" data-tone="info">Asking the plugin…</div>
+    <sdpi-item label="MAC address">
+      <sdpi-textfield setting="mac" global placeholder="Learned while the TV is on"></sdpi-textfield>
+    </sdpi-item>
+    <div class="note">
+      Turning the TV <b>on</b> uses Wake-on-LAN. On the TV, switch on <b>Turn on via Wi-Fi</b> (under General, in
+      <b>Mobile TV On</b> or <b>TV On With Mobile</b>; the name varies by model). The MAC address is learned the first
+      time the plugin reaches the TV; type it here only if it never is.
+    </div>
+    <div class="note">If pairing never shows a prompt on the TV, switch on <b>LG Connect Apps</b> in its network settings, if it has that.</div>
+    <!-- tv:end -->
+  </body>
+</html>

@@ -1,0 +1,10 @@
+# installed by `npm install` inside the plugin folder (see README)
+com.awot.lg-c6.sdPlugin/node_modules/
+# written by the plugin while it runs
+com.awot.lg-c6.sdPlugin/logs/
+logs/
+# built by `npx @elgato/cli pack`
+dist/
+*.streamDeckPlugin
+.DS_Store
+*.zip

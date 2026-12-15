@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.1.0
+
+The first version: Power, Input and TV Volume, from the approved design.
+
+- **Power** turns the TV off, and on with Wake-on-LAN. It shows On, Standby, Waking… (with a ring that fills while it waits) and Offline.
+- **Input** switches to an HDMI input, turning the TV on first if needed, and is lit while its input is on screen, also when you switch with the remote. Label and symbol are yours to pick; the settings list the TV's inputs by the names the TV has for them.
+- **TV Volume** on a dial: turn for the volume, press or tap to mute, and the strip follows the TV's own level live. It names the sound output when the sound isn't going to the TV's speakers.
+- **Pairing that works with webOS 26.** Since its firmware of about August 2026 the TV refuses the signed registration that third-party apps have sent since 2014; the plugin sends the unsigned one webOS 26 accepts. Pairing happens once, on a press; a reconnect never puts the TV's prompt up by itself.
+- **The TV's MAC address is learned** the first time the plugin reaches it, so Wake-on-LAN needs no typing. Packets go to every local network, which matters on a PC with a VPN or a second adapter.
+- A TV that is off is a state, not an error: the plugin reconnects by itself when the TV comes on, and quickly after it has woken it.
+- Tested against a simulated C6 and a mock Stream Deck app, on Windows and Linux. Not yet tried on the real TV.

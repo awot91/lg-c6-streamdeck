@@ -1,0 +1,8 @@
+.note { color: #9a9a9a; font-size: 11px; margin: 10px 10px 4px; line-height: 1.4; }
+.note b { color: #c8c8c8; font-weight: 600; }
+.heading { color: #c8c8c8; font-size: 11px; font-weight: 600; margin: 16px 10px 2px; text-transform: uppercase; letter-spacing: 0.04em; }
+.status { margin: 6px 10px 4px; padding: 7px 10px; border-radius: 4px; background: #2b2b2b; color: #d4d4d4; font-size: 11px; line-height: 1.45; }
+.status::before { content: "●"; margin-right: 6px; color: #7d8697; }
+.status[data-tone="ok"]::before { color: #3cd3f7; }
+.status[data-tone="busy"]::before { color: #ffb547; }
+[hidden] { display: none !important; }
