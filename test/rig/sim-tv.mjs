@@ -44,6 +44,7 @@ export const APPS = Object.freeze([
   { id: "com.webos.app.hdmi2", title: "HDMI 2" }, // inputs are launch points too; the App list leaves them out
 ]);
 export const INSUFFICIENT = "401 insufficient permissions";
+export const SOUND_OUTPUTS = Object.freeze(["tv_speaker", "external_optical", "external_arc", "external_speaker", "lineout", "headphone", "tv_external_speaker", "tv_speaker_headphone", "bt_soundbar"]);
 
 export class SimTv {
   // How the TV is set up and what the person at it does.
@@ -62,6 +63,12 @@ export class SimTv {
   failSwitchInput = 0; // switchInput refused this many more times ("TV booting")
   refuseApps = false; // listLaunchPoints refused, as for a pairing without READ_INSTALLED_APPS
   reportsPlayState = true; // the app in front reports playing/paused (some never do)
+  // Which way of switching the sound output works here (bin/sound.js): "direct", "settings",
+  // "alert", "alert-settings" or "none". The others are refused, as for a pairing without the
+  // permission, except those in soundIgnores: accepted, with nothing happening.
+  soundSwitch = "direct";
+  soundIgnores = new Set();
+  soundDelayMs = 150; // how long the TV takes to switch
   // State
   standby = false;
   volume = 12;
@@ -82,6 +89,7 @@ export class SimTv {
   buttons = []; // every press on a button channel: { t, name }
   buttonGarbage = []; // frames that were no button press
   buttonChannels = 0; // button channels opened
+  soundRequests = []; // every sound-output request: { route, output, result }
   received = []; // every message: { t, type, uri, id, payload }
   registrations = []; // { withKey, signed, outcome }
   prompts = 0;
@@ -91,6 +99,7 @@ export class SimTv {
   #clients = new Set();
   #buttonSockets = new Set();
   #buttonTokens = new Set();
+  #alerts = new Map(); // alertId → the alert's onclose
   #server;
   #wss;
   #udp;
@@ -334,6 +343,24 @@ export class SimTv {
     this.#notify(URIS.power);
   }
 
+  /** The sound output, as the remote or a key moves it. Volume readings follow. */
+  setSoundOutput(output) {
+    this.soundOutput = output;
+    this.#notify(URIS.volume);
+  }
+
+  /** A sound-output request by `route`: done, refused, or accepted with nothing happening. */
+  #soundBy(route, output) {
+    const outcome = this.soundSwitch === route ? "works" : this.soundIgnores.has(route) ? "ignored" : "refused";
+    this.soundRequests.push({ route, output, result: outcome });
+    if (outcome === "refused") throw new Error(INSUFFICIENT);
+    if (outcome === "works") {
+      if (!SOUND_OUTPUTS.includes(output)) throw new Error(`(simulated) no such sound output: ${output}`);
+      setTimeout(() => this.setSoundOutput(output), this.soundDelayMs); // the TV takes a moment
+    }
+    return {};
+  }
+
   setPlayState(state) {
     this.playState = state;
     this.#notify(URIS.media);
@@ -372,6 +399,28 @@ export class SimTv {
       const token = randomBytes(8).toString("hex");
       this.#buttonTokens.add(token);
       return { socketPath: `wss://127.0.0.1:${this.port}/resources/${token}/netinput.pointer.sock` };
+    },
+    "com.webos.service.apiadapter/audio/getSoundOutput": () => ({ soundOutput: this.soundOutput }),
+    "com.webos.service.apiadapter/audio/changeSoundOutput": ({ output }) => this.#soundBy("direct", output),
+    "settings/setSystemSettings": ({ category, settings }) => {
+      if (category !== "sound" || !settings?.soundOutput) throw new Error(INSUFFICIENT);
+      return this.#soundBy("settings", settings.soundOutput);
+    },
+    "system.notifications/createAlert": (payload) => {
+      // Raising an alert takes its own permission: refused unless an alert route works or is ignored.
+      const alerts = ["alert", "alert-settings"];
+      if (!alerts.includes(this.soundSwitch) && !alerts.some((r) => this.soundIgnores.has(r))) throw new Error(INSUFFICIENT);
+      const alertId = `sim-alert-${this.#alerts.size + 1}`;
+      this.#alerts.set(alertId, payload?.onclose);
+      return { alertId };
+    },
+    "system.notifications/closeAlert": ({ alertId }) => {
+      const onclose = this.#alerts.get(alertId);
+      if (!this.#alerts.delete(alertId)) throw new Error("(simulated) no such alert");
+      // Closing it runs its onclose, a call into the TV's internal services.
+      if (onclose?.uri === "luna://com.webos.service.apiadapter/audio/changeSoundOutput") return this.#soundBy("alert", onclose.params?.output);
+      if (onclose?.uri === "luna://com.webos.settingsservice/setSystemSettings") return this.#soundBy("alert-settings", onclose.params?.settings?.soundOutput);
+      return {};
     },
     "com.webos.service.tvpower/power/turnOffScreen": () => {
       if (this.screenOff) return { returnValue: false, errorText: "(simulated) the screen is already off" };

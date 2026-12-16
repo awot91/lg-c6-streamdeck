@@ -514,6 +514,36 @@ check("Playback: turning seeks with the remote's buttons; press and tap play or 
   await deck.until(() => sim.buttons.at(-1)?.name === "PLAY", 2000, "PLAY");
 });
 
+// ---- 1.1.1: the sound test ------------------------------------------------------------------
+
+check("Test sound switching: the panel hears 'running', then the verdict and each way tried; the sound is back", async ({ sim, deck }) => {
+  sim.soundOutput = "external_optical";
+  sim.soundSwitch = "alert";
+  await deck.launch();
+  const dial = deck.show("volume");
+  await strip(deck, dial, "Optical out");
+  const from = deck.sent.length;
+  const first = await deck.askPanel(dial, { event: "soundTest" });
+  assert.equal(first.state, "running");
+  const done = await deck.waitFor((m) => deck.sent.indexOf(m) >= from && m.event === "sendToPropertyInspector" && m.payload?.event === "soundTest" && m.payload.state !== "running", 8000, "the result");
+  assert.equal(done.payload.state, "done");
+  assert.equal(done.payload.works, true);
+  assert.equal(done.payload.verdict, "Works on this TV, by the alert → sound service. The sound is back on optical.");
+  assert.deepEqual(done.payload.lines.map((l) => l.ok), [false, false, true, null]);
+  assert.equal(sim.soundOutput, "external_optical");
+  await strip(deck, dial, "Optical out"); // and the dial followed the sound there and back
+});
+
+check("Test sound switching: with the TV off it says to turn it on, and sends nothing", async ({ sim, deck }) => {
+  sim.on = false;
+  await deck.launch({ env: {} });
+  const key = deck.show("power");
+  await shows(deck, key, "Standby");
+  const answer = await deck.askPanel(key, { event: "soundTest" });
+  assert.deepEqual(answer, { event: "soundTest", state: "error", message: "Turn the TV on first." });
+  assert.equal(sim.soundRequests.length, 0);
+});
+
 // ---- Runner ------------------------------------------------------------------------------------
 
 async function runOne({ name, run, options }) {
@@ -525,7 +555,7 @@ async function runOne({ name, run, options }) {
     sim.keys.add(KEY);
     deck.globalSettings.tv = { address: sim.address, clientKey: KEY, macs: [MACS.wired] };
   }
-  const env = { LG_C6_WOL_TARGETS: sim.wolTarget };
+  const env = { LG_C6_WOL_TARGETS: sim.wolTarget, LG_C6_SOUND_WAIT_MS: "800" };
   if (options.wakeTimeoutMs) env.LG_C6_WAKE_TIMEOUT_MS = String(options.wakeTimeoutMs);
   const launch = deck.launch.bind(deck);
   deck.launch = (more = {}) => launch({ ...more, env: { ...env, ...more.env } });

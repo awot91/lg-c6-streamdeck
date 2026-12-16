@@ -346,6 +346,78 @@ check("tv: play or pause follows the play state the app reports, and takes turns
   tv.configure({ address: null });
 });
 
+check("sound test: tries each way until one moves the sound, then puts it back the same way", async (sim) => {
+  sim.keys.add("k");
+  sim.soundOutput = "external_optical"; // as in Awot's setup: optical to the Element IV
+  sim.soundSwitch = "alert";
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await until(() => tv.isOn, 3000, "on");
+  const report = await tv.testSoundSwitching({ waitMs: 800 });
+  assert.equal(report.before, "external_optical");
+  assert.equal(report.target, "tv_speaker");
+  assert.deepEqual(report.results.map((r) => [r.route, r.ok]), [["direct", false], ["settings", false], ["alert", true]]);
+  assert.match(report.results[0].answer, /401/);
+  assert.equal(report.working, "alert");
+  assert.equal(report.restored, true);
+  assert.equal(sim.soundOutput, "external_optical", "back where it was");
+  assert.deepEqual(sim.soundRequests.map((r) => `${r.route}:${r.output}:${r.result}`), ["direct:tv_speaker:refused", "settings:tv_speaker:refused", "alert:tv_speaker:works", "alert:external_optical:works"]);
+  tv.configure({ address: null });
+});
+
+check("sound test: a way the TV accepts but that moves nothing doesn't count", async (sim) => {
+  sim.keys.add("k");
+  sim.soundSwitch = "settings";
+  sim.soundIgnores = new Set(["direct"]);
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await until(() => tv.isOn, 3000, "on");
+  const report = await tv.testSoundSwitching({ waitMs: 600 });
+  assert.deepEqual(report.results.map((r) => [r.route, r.ok, r.answer]), [["direct", false, "accepted, but the sound stayed"], ["settings", true, "moved it to optical"]]);
+  assert.equal(report.restored, true);
+  assert.equal(sim.soundOutput, "tv_speaker");
+  tv.configure({ address: null });
+});
+
+check("sound test: a TV that switches after the wait is caught, and the sound still goes back", async (sim) => {
+  sim.keys.add("k");
+  sim.soundOutput = "external_optical";
+  sim.soundSwitch = "direct";
+  sim.soundDelayMs = 600; // longer than the 300 ms the test waits per way
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await until(() => tv.isOn, 3000, "on");
+  const report = await tv.testSoundSwitching({ waitMs: 300 });
+  assert.equal(report.working, "direct");
+  assert.equal(report.restored, true);
+  assert.deepEqual(report.results.map((r) => [r.route, r.ok, /\b401\b/.test(r.answer) ? "401" : r.answer]), [
+    ["direct", true, "moved it to the TV speakers, slowly"],
+    ["settings", false, "401"],
+    ["alert", false, "401"],
+    ["alert-settings", false, "401"],
+  ]);
+  assert.equal(sim.soundOutput, "external_optical", "not left on the speakers");
+  tv.configure({ address: null });
+});
+
+check("sound test: when no way works it says so, and the sound is left alone; one test at a time", async (sim) => {
+  sim.keys.add("k");
+  sim.soundOutput = "external_optical";
+  sim.soundSwitch = "none";
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await until(() => tv.isOn, 3000, "on");
+  const running = tv.testSoundSwitching({ waitMs: 300 });
+  await assert.rejects(tv.testSoundSwitching(), (err) => err.code === "BUSY");
+  const report = await running;
+  assert.equal(report.working, null);
+  assert.equal(report.restored, null);
+  assert.deepEqual(report.results.map((r) => r.ok), [false, false, false, false]);
+  assert.equal(sim.soundOutput, "external_optical");
+  assert.equal(sim.soundRequests.length, 2, "only the two ways that need no alert reached the sound; raising an alert was refused");
+  tv.configure({ address: null });
+});
+
 check("tv: comes back by itself when the TV is turned on with its remote", async (sim) => {
   sim.keys.add("k");
   sim.powerOff();

@@ -113,6 +113,15 @@
       time the plugin reaches the TV; type it here only if it never is.
     </div>
     <div class="note">If pairing never shows a prompt on the TV, switch on <b>LG Connect Apps</b> in its network settings, if it has that.</div>
+    <sdpi-item label="Sound out">
+      <sdpi-button id="soundTest">Test sound switching</sdpi-button>
+    </sdpi-item>
+    <div id="soundResult" class="sound-result" hidden></div>
+    <div class="note">
+      Finds out whether keys can switch this TV's sound (for the coming Sound option): moves the sound to the other
+      output, TV speakers or optical, for a few seconds and back, trying each way the TV might allow. Best with nothing
+      playing; the TV may flash a message.
+    </div>
     <!-- tv:end -->
   </body>
 </html>

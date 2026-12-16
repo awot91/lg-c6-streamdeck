@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+
+- **Test sound switching**, in the TV section of every key's and dial's settings. It tries the four ways a client can move the TV's sound (the sound service, the settings service, and each of them through a TV alert), stops at the first that actually moves it, puts the sound back the same way, and lists what the TV answered to each. It decides whether input keys can get a Sound option (speakers or optical), which only works if the TV lets this pairing switch the sound.
+
 ## 1.1.0
 
 The v1.1 keys and dials from the approved design.

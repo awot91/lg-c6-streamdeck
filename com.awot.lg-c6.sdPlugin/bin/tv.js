@@ -15,6 +15,7 @@
 
 import { EventEmitter } from "node:events";
 import { ButtonChannel } from "./buttons.js";
+import { SOUND_ROUTES, SOUND_URI, outputName, soundRequest, testTarget } from "./sound.js";
 import { SSAP_PORT, SsapConnection, SsapError } from "./ssap.js";
 import { normalizeMac, wake as sendWake, wakeTargets } from "./wol.js";
 
@@ -175,6 +176,7 @@ export class Tv extends EventEmitter {
   #buttons = null; // the button channel, while open: { conn, channel }
   #buttonsOpening = null; // { conn, promise } while it is being opened
   #lastPlay = null; // the last of PLAY / PAUSE sent, for apps that report no play state
+  #soundTesting = false;
 
   /**
    * `wakeTargets`: fixed [{ address, port }] for Wake-on-LAN instead of the broadcasts (tests).
@@ -451,6 +453,100 @@ export class Tv extends EventEmitter {
       if (err.code !== "NOT_FOUND") throw err;
       // webOS before 5. "active", not "passive": passive can leave the TV unable to light up again.
       await conn.request(on ? URI.screenOnLegacy : URI.screenOffLegacy, { standbyMode: "active" });
+    }
+  }
+
+  /** Where the sound goes now: the TV's sound service if it answers, else the volume reading. */
+  async readSoundOutput() {
+    const conn = this.#requireOnline();
+    try {
+      const answer = await conn.request(SOUND_URI.get);
+      if (typeof answer?.soundOutput === "string" && answer.soundOutput) return answer.soundOutput;
+    } catch (err) {
+      this.#log.debug(`getSoundOutput: ${err.message}`);
+    }
+    return this.volume?.soundOutput ?? null;
+  }
+
+  /**
+   * The sound test (sound.js): each route in turn until one moves the sound to the other output
+   * (TV speakers ↔ optical), then that route puts it back. A route counts only once the TV's own
+   * reading has moved. Returns { before, target, results: [{ route, ok, accepted, answer }],
+   * working, restored }: `restored` is true once the sound is back, false if it moved and isn't
+   * confirmed back, null if it never moved.
+   */
+  async testSoundSwitching({ waitMs = 4000 } = {}) {
+    if (this.#soundTesting) throw new SsapError("BUSY", "A sound test is already running");
+    const conn = this.#requireOn();
+    this.#soundTesting = true;
+    try {
+      const before = await this.readSoundOutput();
+      if (!before) throw new SsapError("FAILED", "The TV doesn't say where its sound goes");
+      const target = testTarget(before);
+      this.#log.info(`Sound test: from ${before} to ${target} and back`);
+      const results = [];
+      let working = null;
+      for (const { id } of SOUND_ROUTES) {
+        try {
+          await this.#soundVia(conn, id, target);
+        } catch (err) {
+          if (this.#conn !== conn) throw new SsapError("CLOSED", "The connection to the TV went during the test");
+          results.push({ route: id, ok: false, accepted: false, answer: err.message });
+          this.#log.info(`Sound test, ${id}: refused (${err.message})`);
+          continue;
+        }
+        const moved = await this.#waitForOutput(target, waitMs);
+        results.push({ route: id, ok: moved, accepted: true, answer: moved ? `moved it to ${outputName(target)}` : "accepted, but the sound stayed" });
+        this.#log.info(`Sound test, ${id}: ${moved ? "works" : "accepted, but nothing changed"}`);
+        if (moved) {
+          working = id;
+          break;
+        }
+      }
+      if (working) return { before, target, results, working, restored: await this.#putSoundBack(conn, working, before, waitMs) };
+      // A way the TV accepted may still move the sound after its wait. If one does, putting the
+      // sound back by each accepted way in turn finds the one that works, and undoes the move.
+      const accepted = results.filter((r) => r.accepted);
+      if (!accepted.length || !(await this.#waitForOutput(target, waitMs * 2))) return { before, target, results, working: null, restored: null };
+      this.#log.info("Sound test: the sound moved late");
+      for (const r of accepted) {
+        if (await this.#putSoundBack(conn, r.route, before, waitMs * 2)) {
+          Object.assign(r, { ok: true, answer: `moved it to ${outputName(target)}, slowly` });
+          return { before, target, results, working: r.route, restored: true };
+        }
+      }
+      return { before, target, results, working: null, restored: false };
+    } finally {
+      this.#soundTesting = false;
+    }
+  }
+
+  /** Puts the sound back on `output` by `route`: whether the TV's reading got there in time. */
+  async #putSoundBack(conn, route, output, waitMs) {
+    try {
+      await this.#soundVia(conn, route, output);
+      return await this.#waitForOutput(output, waitMs);
+    } catch (err) {
+      this.#log.warn(`Sound test: putting the sound back by ${route}: ${err.message}`);
+      return false;
+    }
+  }
+
+  /** Asks for the sound on `output` by `route`; whether it moved is the caller's to check. */
+  async #soundVia(conn, route, output) {
+    const req = soundRequest(route, output);
+    if (!req.alert) return void (await conn.request(req.uri, req.payload));
+    const alert = await conn.request(SOUND_URI.createAlert, req.alert);
+    if (!alert?.alertId) throw new SsapError("PROTOCOL", "The TV raised no alert");
+    await conn.request(SOUND_URI.closeAlert, { alertId: alert.alertId }); // closing it runs the call
+  }
+
+  async #waitForOutput(output, ms) {
+    const until = Date.now() + ms;
+    for (;;) {
+      if ((await this.readSoundOutput()) === output) return true;
+      if (Date.now() >= until) return false;
+      await sleep(400);
     }
   }
 

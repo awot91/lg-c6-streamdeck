@@ -43,6 +43,7 @@ import {
 } from "./faces.js";
 import { keyImage } from "./key-image.js";
 import { REMOTE_PROFILE } from "./remote-page.js";
+import { summarizeSoundTest } from "./sound.js";
 import { inputDialFeedback, navigateFeedback, playbackFeedback, volumeFeedback } from "./strip.js";
 import { Tv, inputAppId, normalizeAddress } from "./tv.js";
 import { normalizeMac } from "./wol.js";
@@ -61,6 +62,7 @@ const UUID = {
   playback: `${PLUGIN_UUID}.playback`,
 };
 
+const SOUND_WAIT_MS = Number(process.env.LG_C6_SOUND_WAIT_MS) || 4000; // for the sound test to see the TV move (tests shorten it)
 const BROWSE_MS = 8000; // the Browse Inputs dial stops browsing after this long without a turn
 const PRESS_GAP_MS = 45; // between presses from one turn of a dial
 const MAX_QUEUED_PRESSES = 10; // a fast spin sends at most this many presses behind the hand
@@ -841,8 +843,28 @@ async function appItems() {
   return (apps?.length ? apps : COMMON_APPS).map((a) => ({ value: a.id, label: a.title }));
 }
 
+/**
+ * The panel's "Test sound switching": tries every way of moving the TV's sound and puts it back,
+ * answering the panel with "running", then the verdict and a line per way tried.
+ */
+async function runSoundTest() {
+  const reply = (body) => send(streamDeck.ui.sendToPropertyInspector({ event: "soundTest", ...body }));
+  if (!tv.host || !tv.clientKey) return reply({ state: "error", message: "Pair with the TV first." });
+  if (!tv.isOn) return reply({ state: "error", message: "Turn the TV on first." });
+  reply({ state: "running" });
+  try {
+    const summary = summarizeSoundTest(await tv.testSoundSwitching({ waitMs: SOUND_WAIT_MS }));
+    log.info(`Sound test: ${summary.verdict}`);
+    reply({ state: "done", ...summary });
+  } catch (err) {
+    log.warn(`Sound test: ${err.message}`);
+    reply({ state: "error", message: err.message });
+  }
+}
+
 streamDeck.ui.onSendToPlugin((ev) => {
   const event = ev.payload?.event;
+  if (event === "soundTest") return void runSoundTest();
   if (event === "pair") return void pairFrom(null);
   if (event === "status") return pushStatus(true);
   if (event === "getInputs") return send(streamDeck.ui.sendToPropertyInspector({ event, items: inputItems() }));

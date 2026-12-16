@@ -56,6 +56,10 @@ macOS works the same way; the plugin folder goes in `~/Library/Application Suppo
 
 The TV's MAC address, which Wake-on-LAN needs, is learned from the TV the first time the plugin reaches it. The settings panel says when it is still missing; you can also type it there.
 
+## Testing sound switching
+
+**Test sound switching**, in the TV section of any key's or dial's settings, finds out whether keys can move this TV's sound between its speakers and optical: the planned Sound option for input keys depends on it. It moves the sound to the other output for a few seconds and back, trying each of the four ways clients have used, and lists what the TV answered to each, under the button. Run it with the TV on and nothing playing; the TV may flash a message.
+
 ## Troubleshooting
 
 Log file: `%APPDATA%\Elgato\StreamDeck\Plugins\com.awot.lg-c6.sdPlugin\logs\com.awot.lg-c6.0.log`. It says what the plugin did, what the TV answered, and why something failed. The pairing key is never written to it.

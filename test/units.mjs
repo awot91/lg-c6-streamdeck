@@ -22,6 +22,7 @@ import {
   screenFace,
 } from "../com.awot.lg-c6.sdPlugin/bin/faces.js";
 import { REMOTE_PAGE, REMOTE_PROFILE } from "../com.awot.lg-c6.sdPlugin/bin/remote-page.js";
+import { SOUND_ROUTES, soundRequest, summarizeSoundTest, testTarget } from "../com.awot.lg-c6.sdPlugin/bin/sound.js";
 import { PERMISSIONS, registrationMessage } from "../com.awot.lg-c6.sdPlugin/bin/registration.js";
 import { parseResponse } from "../com.awot.lg-c6.sdPlugin/bin/ssap.js";
 import { inputDialFeedback, navigateFeedback, playbackFeedback, soundOutputLabel, volumeFeedback } from "../com.awot.lg-c6.sdPlugin/bin/strip.js";
@@ -380,4 +381,51 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
   assert.deepEqual([encoder.Actions["1,0"].Settings.axis, encoder.Actions["2,0"].Settings.axis], ["horizontal", "vertical"]);
   assert.equal(Object.keys(REMOTE_PAGE.keys).length, 8);
   console.log("ok  the remote page profile: Stream Deck's 3.0 layout, the design's keys and dials, all of them this plugin's");
+}
+
+// ---- The sound test (1.1.1) ---------------------------------------------------------------
+{
+  assert.deepEqual(SOUND_ROUTES.map((r) => r.id), ["direct", "settings", "alert", "alert-settings"]);
+  assert.deepEqual(soundRequest("direct", "tv_speaker"), { uri: "com.webos.service.apiadapter/audio/changeSoundOutput", payload: { output: "tv_speaker" } });
+  assert.deepEqual(soundRequest("settings", "external_optical"), { uri: "settings/setSystemSettings", payload: { category: "sound", settings: { soundOutput: "external_optical" } } });
+  const alert = soundRequest("alert", "tv_speaker").alert;
+  const luna = { uri: "luna://com.webos.service.apiadapter/audio/changeSoundOutput", params: { output: "tv_speaker" } };
+  assert.deepEqual(alert.onclose, luna, "closing the alert runs the call");
+  assert.deepEqual(alert.onfail, luna);
+  assert.deepEqual(alert.buttons, [{ label: "", onClick: luna.uri, params: luna.params }]);
+  assert.equal(soundRequest("alert-settings", "tv_speaker").alert.onclose.uri, "luna://com.webos.settingsservice/setSystemSettings");
+  assert.throws(() => soundRequest("teleport", "tv_speaker"), /No such sound route/);
+  assert.equal(testTarget("external_optical"), "tv_speaker");
+  assert.equal(testTarget("tv_speaker"), "external_optical");
+  assert.equal(testTarget("external_arc"), "tv_speaker");
+
+  const works = summarizeSoundTest({
+    before: "external_optical",
+    target: "tv_speaker",
+    results: [
+      { route: "direct", ok: false, answer: "401 insufficient permissions" },
+      { route: "settings", ok: false, answer: "accepted, but the sound stayed" },
+      { route: "alert", ok: true, answer: "moved it to the TV speakers" },
+    ],
+    working: "alert",
+    restored: true,
+  });
+  assert.equal(works.works, true);
+  assert.equal(works.verdict, "Works on this TV, by the alert → sound service. The sound is back on optical.");
+  assert.deepEqual(works.lines.map((l) => [l.route, l.ok, l.text]), [
+    ["Sound service", false, "401 insufficient permissions"],
+    ["Settings service", false, "accepted, but the sound stayed"],
+    ["Alert → sound service", true, "moved it to the TV speakers"],
+    ["Alert → settings service", null, "not needed"],
+  ]);
+  const none = summarizeSoundTest({ before: "tv_speaker", target: "external_optical", results: SOUND_ROUTES.map((r) => ({ route: r.id, ok: false, answer: "401 insufficient permissions" })), working: null, restored: null });
+  assert.equal(none.works, false);
+  assert.match(none.verdict, /^None of the four ways moved the sound/);
+  assert.match(none.verdict, /stayed on the TV speakers\.$/);
+  const unsure = summarizeSoundTest({ before: "external_optical", target: "tv_speaker", results: [{ route: "direct", ok: true, answer: "moved it to the TV speakers" }], working: "direct", restored: false });
+  assert.match(unsure.verdict, /didn't confirm: check it\.$/, "never claims the sound is back without the TV's word");
+  const stuck = summarizeSoundTest({ before: "external_optical", target: "tv_speaker", results: [{ route: "direct", ok: false, answer: "accepted, but the sound stayed" }], working: null, restored: false });
+  assert.equal(stuck.works, false);
+  assert.equal(stuck.verdict, "The sound moved to the TV speakers late, and no way put it back: set it to optical in the TV's sound settings.");
+  console.log("ok  the sound test: the four ways and what is sent for each, the target, the verdict in words");
 }

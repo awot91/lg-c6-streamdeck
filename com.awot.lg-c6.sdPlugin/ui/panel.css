@@ -6,3 +6,9 @@
 .status[data-tone="ok"]::before { color: #3cd3f7; }
 .status[data-tone="busy"]::before { color: #ffb547; }
 [hidden] { display: none !important; }
+
+.sound-result { margin: 6px 10px 4px; padding: 7px 10px; border-radius: 4px; background: #2b2b2b; color: #d4d4d4; font-size: 11px; line-height: 1.5; }
+.sound-result .ok { color: #3cd3f7; font-weight: 600; margin-bottom: 4px; }
+.sound-result .fail { color: #ff8a8a; font-weight: 600; margin-bottom: 4px; }
+.sound-result .busy { color: #ffb547; }
+.sound-result .route { color: #b9b9b9; }
