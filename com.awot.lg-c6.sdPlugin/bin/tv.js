@@ -155,7 +155,7 @@ export class Tv extends EventEmitter {
   apps = null; // [{ id, title }]: the TV's apps, for the App key's list; kept like `inputs`
   inputs = null; // the TV's list of HDMI inputs; kept after the connection goes, for the settings panel
   systemInfo = null; // model name and the like; kept as well
-  // Activities that take a while, with deadlines for the keys' progress rings
+  // Activities that take a while, with their deadlines (meanwhile the keys show a turning ring)
   pairing = null; // { startedAt, until, prompted } while pairing
   waking = null; // { startedAt, until } after Wake-on-LAN, until the TV is on
   problem = null; // { code, message, at }: the last failure worth showing; cleared on success
@@ -456,6 +456,23 @@ export class Tv extends EventEmitter {
     }
   }
 
+  /**
+   * Moves the TV's sound to `output` (tv_speaker, external_optical…) by its sound service, the
+   * way the sound test found to work on a C6 (sound.js has the others). Just after waking the TV
+   * can refuse for a moment, so a refusal is tried once more. The TV's readings say when it is there.
+   */
+  async setSoundOutput(output) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.#requireOn().request(SOUND_URI.change, { output });
+        return;
+      } catch (err) {
+        if (attempt > 0 || ["CLOSED", "OFFLINE", "OFF"].includes(err.code)) throw err;
+        await sleep(1000);
+      }
+    }
+  }
+
   /** Where the sound goes now: the TV's sound service if it answers, else the volume reading. */
   async readSoundOutput() {
     const conn = this.#requireOnline();
@@ -724,6 +741,8 @@ export class Tv extends EventEmitter {
       // each answer is the whole status: a flag it no longer carries is unknown, not still true
       conn.subscribe(URI.volume, {}, (p) => this.#mergeVolume({ syncable: undefined, ...parseVolume(p) })),
       conn.subscribe(URI.audioStatus, {}, (p) => typeof p.mute === "boolean" && this.#mergeVolume({ muted: p.mute })),
+      // The volume reading has the sound output too, but not every firmware sends it when only the output changes.
+      conn.subscribe(SOUND_URI.get, {}, (p) => typeof p.soundOutput === "string" && p.soundOutput && this.#mergeVolume({ soundOutput: p.soundOutput })),
       conn.subscribe(URI.foregroundApp, {}, (p) => {
         this.appId = p.appId || null;
         this.#changed("app");

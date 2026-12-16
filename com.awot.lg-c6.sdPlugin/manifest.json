@@ -2,9 +2,9 @@
   "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "UUID": "com.awot.lg-c6",
   "Name": "LG C6",
-  "Version": "1.1.1.0",
+  "Version": "1.2.0.0",
   "Author": "Awot",
-  "Description": "Control an LG C6 OLED (webOS 26) from Stream Deck: power with Wake-on-LAN, HDMI input and app keys that show what is on screen, a TV volume dial, screen off, and a remote page with arrows, OK, Back, Home, navigation and playback dials.",
+  "Description": "Control an LG C6 OLED (webOS 26) from Stream Deck: power with Wake-on-LAN, input keys that switch the HDMI input and the sound output and show what is on, app keys, a TV volume dial, screen off, and a remote page with arrows, OK, Back, Home, navigation and playback dials.",
   "Category": "LG C6",
   "CategoryIcon": "imgs/plugin/category-icon",
   "Icon": "imgs/plugin/marketplace",
@@ -47,7 +47,7 @@
       "Name": "Input",
       "UUID": "com.awot.lg-c6.input",
       "Icon": "imgs/actions/input/icon",
-      "Tooltip": "Switches the TV to one HDMI input, turning it on first if needed. Lit while that input is on screen.",
+      "Tooltip": "Switches the TV to one HDMI input, turning it on first if needed, and can put the sound on the TV speakers or optical. Lit while that input, and that sound, are on.",
       "Controllers": [
         "Keypad"
       ],
@@ -68,7 +68,7 @@
         "Encoder"
       ],
       "Encoder": {
-        "layout": "layouts/volume.json",
+        "layout": "layouts/strip.json",
         "Icon": "imgs/actions/volume/encoder",
         "TriggerDescription": {
           "Rotate": "TV volume",
@@ -153,12 +153,12 @@
       "Name": "Browse Inputs",
       "UUID": "com.awot.lg-c6.input-dial",
       "Icon": "imgs/actions/input-dial/icon",
-      "Tooltip": "Turn to browse the TV's HDMI inputs, press to switch to the one shown. At rest the strip shows what is on screen.",
+      "Tooltip": "Turn to browse the TV's HDMI inputs, press to switch to the one shown, as its Input key would. At rest the strip shows what is on screen.",
       "Controllers": [
         "Encoder"
       ],
       "Encoder": {
-        "layout": "layouts/input.json",
+        "layout": "layouts/strip.json",
         "Icon": "imgs/actions/input-dial/encoder",
         "TriggerDescription": {
           "Rotate": "Browse inputs",
@@ -184,7 +184,7 @@
         "Encoder"
       ],
       "Encoder": {
-        "layout": "layouts/navigate.json",
+        "layout": "layouts/strip.json",
         "Icon": "imgs/actions/navigate/encoder",
         "TriggerDescription": {
           "Rotate": "Move the focus",
@@ -210,7 +210,7 @@
         "Encoder"
       ],
       "Encoder": {
-        "layout": "layouts/playback.json",
+        "layout": "layouts/strip.json",
         "Icon": "imgs/actions/playback/encoder",
         "TriggerDescription": {
           "Rotate": "Rewind / fast-forward",

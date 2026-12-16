@@ -5,3 +5,7 @@ node_modules/@elgato/streamdeck/docs/
 
 # Written by the plugin while it runs.
 logs/
+
+# opentype.js: the plugin loads dist/opentype.js; its source maps and minified copies go unused.
+node_modules/opentype.js/dist/*.map
+node_modules/opentype.js/dist/opentype.min.*

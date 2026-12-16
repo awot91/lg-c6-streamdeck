@@ -4,24 +4,24 @@ Controls an LG C6 OLED (webOS 26) from an Elgato Stream Deck + over the TV's own
 
 ![Every key state and the dials' strips](docs/keys.png)
 
-*The plugin's own images for each key state and each dial's strip. Cyan is on, or on screen now; amber is in progress; red is a fault.*
+*The plugin's own images for each key state and each dial's strip (Draft 2 of the design). Cyan light behind the symbol is on, or on screen now; amber with a turning ring is in progress; red with a dot is a fault; a dimmer key is a TV in standby.*
 
 What is new in each version is in [CHANGELOG.md](CHANGELOG.md); how the plugin works inside, and why, in [docs/design.md](docs/design.md).
 
-> **On the real TV so far:** pairing, Power and the Input keys work on a C6 with webOS 26 (0.1.1). Everything else is tested against a simulated C6 that follows what is known about webOS 26 (see docs/design.md, *How it is tested*): the v1.1 keys and dials, and the remote page, which no real Stream Deck app has imported yet. The log says what happened on a first run.
+> **On the real TV so far:** pairing, Power and the Input keys work on a C6 with webOS 26 (0.1.1), and so does switching its sound by the sound service (1.1.1's test). Everything else is tested against a simulated C6 that follows what is known about webOS 26 (see docs/design.md, *How it is tested*): the v1.1 keys and dials, and the remote page, which no real Stream Deck app has imported yet. The log says what happened on a first run.
 
 ## Actions
 
 | Action | Controller | What it does |
 |---|---|---|
-| **Power** | Key | Turns the TV off, or on with Wake-on-LAN. Shows **On**, **Standby**, **Waking…** (with a ring that fills while it waits) and **Offline** (it did not come on). On a new setup it shows **Set up** or **Pair TV**, and a press pairs. |
-| **Input** | Key | Switches to one HDMI input. You pick the input, a label and a symbol (HDMI plug, laptop, game controller, streaming box). The key is lit, with a cyan bar, while its input is on screen, also when you switch with the TV's remote. Pressed while the TV is off, it turns the TV on first and then switches. |
-| **TV Volume** | Dial | Turn for the TV's volume (1, 2 or 5 steps per tick); press the dial or tap the strip to mute. Turning while muted unmutes. The strip shows the TV's own level, live, also when the remote changes it, and names the sound output when it isn't the TV's speakers (*Optical out*, *HDMI ARC*…). When the sound goes to a device that sets its own level, such as an amplifier on optical, the TV can't change what you hear: the strip says *Set it on the amp* and the dial rests. |
+| **Power** | Key | Turns the TV off, or on with Wake-on-LAN. Shows **On**, **Standby**, **Waking…** (with an amber ring that turns while it waits) and **Offline** (it did not come on). On a new setup it shows **Set up** or **Pair TV**, and a press pairs. |
+| **Input** | Key | Switches to one HDMI input, and (1.2) can put the sound on the TV speakers or optical too: what other remotes call a scene, as one key. You pick the input, a label, a symbol (HDMI plug, laptop, PC, game controller, arcade stick, streaming box) and the sound (leave it, TV speakers or optical). The key's tag is the port (*HDMI 2*). It is lit while its input is on screen and, if it sets the sound, while the sound is there too, also when you change them with the TV's remote. Pressed while the TV is off, it turns the TV on first. |
+| **TV Volume** | Dial | Turn for the TV's volume (1, 2 or 5 steps per tick); press the dial or tap the strip to mute. Turning while muted unmutes. The strip shows the TV's own level, live, also when the remote changes it, and names the sound output beside its header when it isn't the TV's speakers (*Optical*, *HDMI ARC*…). When the sound goes to a device that sets its own level, such as an amplifier on optical, the TV can't change what you hear: the strip says *Set it on the amp* and the dial rests. |
 | **Screen** (v1.1) | Key | Turns the panel off while the sound plays on, easier on the OLED when you are only listening, and back on. Lit (**Screen off**) while the panel is off. Any remote button but volume also brings the picture back. |
 | **App** (v1.1) | Key | Opens a TV app, turning the TV on first if needed. Pick the app from the TV's own list, or type its id. Lit while the app is in front. |
 | **Remote Page** (v1.1) | Key | **Remote ›** goes to the remote page; **‹ TV** comes back to the profile you were on. See *The remote page* below. |
 | **Remote Button** (v1.1) | Key | One button of the TV's remote: Up, Down, Left, Right, OK, Back, Home, Quick settings or Play/Pause. Arrows repeat while held. They go out like the remote's own presses, so they also reach an HDMI device that takes TV remote commands. |
-| **Browse Inputs** (v1.1) | Dial | At rest the strip shows what is on screen (*Laptop · HDMI 1*). Turning browses the inputs (*‹ PS5 ›*, amber) without switching; a press switches to the one shown, a tap stops browsing. Inputs are named as your Input keys name them, or as the TV does. |
+| **Browse Inputs** (v1.1) | Dial | At rest the strip shows what is on screen (*Laptop · HDMI 1*). Turning browses the inputs (*‹ PS5 ›*, amber) without switching; a press switches to the one shown, a tap stops browsing. An input with an Input key takes that key's name and symbol, and a press switches to it as the key would, sound included; any other goes by the TV's name for it. |
 | **Navigate** (v1.1) | Dial | Turn to move around the TV's menus and apps (left and right, or up and down as set), press for OK, tap the strip for Back. |
 | **Playback** (v1.1) | Dial | Turn to rewind or fast-forward, press or tap to play or pause, with the remote's own buttons. Play or pause follows what the app reports; for an app that reports nothing it takes turns. |
 
@@ -50,7 +50,7 @@ macOS works the same way; the plugin folder goes in `~/Library/Application Suppo
 
 1. Find the **LG C6** group in the Stream Deck app's action list and drag **Power** onto a key. In its settings, type the TV's IP address. The key says **Pair TV**.
 2. With the TV on, press the key (or **Pair with the TV** in the settings). The TV asks whether to allow the connection: choose **Allow**. The key says **Paired**, then **On**. This happens once; the pairing is kept in the Stream Deck app's settings and survives updates of the plugin.
-3. Drag **Input** onto a key per input you use. Its settings list the TV's inputs with the names the TV has for them (*HDMI 2 · PlayStation 5*).
+3. Drag **Input** onto a key per input you use, or per setup: *Game* on HDMI 2 with the TV speakers and *PC* on HDMI 1 with optical can be two keys. Its settings list the TV's inputs with the names the TV has for them (*HDMI 2 · PlayStation 5*), the symbols, and where the sound goes.
 4. Drag **TV Volume** onto a dial.
 5. For the rest of page 1 as designed: **Screen** next to Power, **Remote Button** set to *Home* and **Remote Page** on the bottom row, and **Browse Inputs** and **Navigate** on the two dials to the right of TV Volume. Then press **Remote ›** once to add the remote page.
 
@@ -58,7 +58,7 @@ The TV's MAC address, which Wake-on-LAN needs, is learned from the TV the first 
 
 ## Testing sound switching
 
-**Test sound switching**, in the TV section of any key's or dial's settings, finds out whether keys can move this TV's sound between its speakers and optical: the planned Sound option for input keys depends on it. It moves the sound to the other output for a few seconds and back, trying each of the four ways clients have used, and lists what the TV answered to each, under the button. Run it with the TV on and nothing playing; the TV may flash a message.
+**Test sound switching**, in the TV section of any key's or dial's settings, finds out whether keys can move this TV's sound between its speakers and optical, which an Input key's Sound choice needs. Input keys use the sound service, the first of the ways it tries, which works on a C6 with webOS 26; if the test finds that your TV allows only another way, please open an issue with its result. It moves the sound to the other output for a few seconds and back, trying each of the four ways clients have used, and lists what the TV answered to each, under the button. Run it with the TV on and nothing playing; the TV may flash a message.
 
 ## Troubleshooting
 
@@ -95,10 +95,14 @@ Everything is plain JavaScript (no build step), like the [Element IV plugin](htt
 | `remote-page.js` | The remote page's layout and name, for the profile and the Remote key. |
 | `wol.js` | Wake-on-LAN: the magic packet and where it goes. |
 | `faces.js`, `strip.js` | What each key and each dial's strip show, decided from one snapshot of the TV. |
-| `key-image.js` | Draws every key face as SVG. |
+| `key-image.js`, `strip-image.js` | Draw every key face and every strip slice as SVG, in Draft 2's look. |
+| `glyphs.js`, `text.js` | The symbols (Tabler Icons and a few drawn to match), and words drawn as the outlines of Geist's letters. |
+| `sound.js` | The four ways to move the TV's sound, and the test that finds which one this TV allows. |
 | `plugin.js` | The actions: deck events in, painted keys and strip out, the global settings. |
 
 The settings panels are in `ui/`. Their component library is bundled, so they work without internet: `ui/sdpi-components.js` is [sdpi-components](https://sdpi-components.dev) 3.0.2, MIT licence, © Corsair Memory Inc. and contributors.
+
+The keys are drawn with [Geist](https://vercel.com/font) (in `fonts/`, SIL Open Font License 1.1, © Vercel), read by [opentype.js](https://opentype.js.org) (MIT), and with symbols from [Tabler Icons](https://tabler.io/icons) (MIT, © Paweł Kuna). Their licences are in `licenses/`.
 
 Tests, all against a simulated TV (run `npm install` inside the plugin folder first):
 

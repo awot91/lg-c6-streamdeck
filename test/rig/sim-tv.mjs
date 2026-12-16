@@ -74,6 +74,7 @@ export class SimTv {
   volume = 12;
   muted = false;
   soundOutput = "tv_speaker";
+  volumeReportsOutput = true; // false: a firmware whose volume reading doesn't say where the sound goes
   appId = "com.webos.app.hdmi1";
   inputs = [
     { id: "HDMI_1", label: "PC", appId: "com.webos.app.hdmi1", connected: true },
@@ -347,6 +348,7 @@ export class SimTv {
   setSoundOutput(output) {
     this.soundOutput = output;
     this.#notify(URIS.volume);
+    this.#notify("com.webos.service.apiadapter/audio/getSoundOutput");
   }
 
   /** A sound-output request by `route`: done, refused, or accepted with nothing happening. */
@@ -369,7 +371,7 @@ export class SimTv {
   #handlers = {
     [URIS.sysInfo]: () => ({ modelName: "OLED48C6PUA", features: { "3d": false, dvr: true } }),
     [URIS.power]: () => ({ state: this.powerState }),
-    [URIS.volume]: () => ({ volumeStatus: { activeStatus: true, adjustVolume: true, maxVolume: 100, muteStatus: this.muted, volume: this.volume, mode: "normal", soundOutput: this.soundOutput, ...(this.reportSyncable ? { volumeSyncable: this.volumeSyncable } : {}) } }),
+    [URIS.volume]: () => ({ volumeStatus: { activeStatus: true, adjustVolume: true, maxVolume: 100, muteStatus: this.muted, volume: this.volume, mode: "normal", ...(this.volumeReportsOutput ? { soundOutput: this.soundOutput } : {}), ...(this.reportSyncable ? { volumeSyncable: this.volumeSyncable } : {}) } }),
     [URIS.audioStatus]: () => ({ mute: this.muted, volume: this.volume, scenario: `mastervolume_${this.soundOutput}` }),
     [URIS.foregroundApp]: () => ({ appId: this.appId, windowId: "", processId: "" }),
     "com.webos.service.connectionmanager/getinfo": () => ({ wiredInfo: { macAddress: MACS.wired }, wifiInfo: { macAddress: MACS.wifi } }),

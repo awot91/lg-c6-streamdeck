@@ -28,6 +28,7 @@ export class MockStreamDeck {
   #proc = null;
   #port;
   #faceOf;
+  #stripOf;
 
   /** @param {string} pluginSrc the .sdPlugin folder to test */
   constructor(pluginSrc) {
@@ -36,13 +37,14 @@ export class MockStreamDeck {
 
   async #install() {
     await mkdir(this.pluginDir, { recursive: true });
-    for (const item of ["bin", "imgs", "layouts", "ui", "manifest.json", "package.json"]) await cp(path.join(this.pluginSrc, item), path.join(this.pluginDir, item), { recursive: true });
+    for (const item of ["bin", "fonts", "imgs", "layouts", "ui", "manifest.json", "package.json"]) await cp(path.join(this.pluginSrc, item), path.join(this.pluginDir, item), { recursive: true });
     await symlink(path.join(this.pluginSrc, "node_modules"), path.join(this.pluginDir, "node_modules"), "junction");
   }
 
   async start() {
     const { WebSocketServer } = createRequire(path.join(this.pluginSrc, "package.json"))("ws");
     ({ faceOf: this.#faceOf } = await import(pathToFileURL(path.join(this.pluginSrc, "bin", "key-image.js")).href));
+    ({ stripOf: this.#stripOf } = await import(pathToFileURL(path.join(this.pluginSrc, "bin", "strip-image.js")).href));
     this.root = await mkdtemp(path.join(os.tmpdir(), "sd-rig-"));
     this.pluginDir = path.join(this.root, "Plugins", `${NS}.sdPlugin`);
     await this.#install();
@@ -193,15 +195,13 @@ export class MockStreamDeck {
     return image ? this.#faceOf(image) : null;
   }
 
-  /** The strip of a dial: every setFeedback so far, merged. */
+  /**
+   * What a dial's strip shows now, read back from the last image it was given (strip-image.js):
+   * { header, glyph, tone, value (the number or the first line), sub, note, bar }.
+   */
   strip(handle) {
-    const out = {};
-    for (const m of handle.sent()) {
-      if (m.event !== "setFeedback") continue;
-      for (const [k, v] of Object.entries(m.payload)) out[k] = v !== null && typeof v === "object" && typeof out[k] === "object" ? { ...out[k], ...v } : v;
-    }
-    const text = (v) => (v !== null && typeof v === "object" ? v.value : v);
-    return { value: text(out.value), sub: text(out.sub), bar: out.indicator?.enabled === false ? null : out.indicator?.value ?? null, valueColor: out.value?.color, raw: out };
+    const image = handle.sent().findLast((m) => m.event === "setFeedback" && m.payload?.canvas)?.payload.canvas;
+    return (image && this.#stripOf(image)) ?? { value: undefined, sub: undefined, bar: null };
   }
 
   /**

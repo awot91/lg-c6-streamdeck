@@ -8,7 +8,9 @@ import { fileURLToPath } from "node:url";
 import { BUTTON_NAMES, buttonFrame, channelAddresses } from "../com.awot.lg-c6.sdPlugin/bin/buttons.js";
 import {
   COMMON_APPS,
+  INPUT_GLYPHS,
   REMOTE_BUTTONS,
+  TURN_MS,
   appFace,
   appSettings,
   buttonFace,
@@ -18,9 +20,12 @@ import {
   pageFace,
   pageSettings,
   powerFace,
-  progressOf,
   screenFace,
+  turnOf,
 } from "../com.awot.lg-c6.sdPlugin/bin/faces.js";
+import { GLYPH_NAMES } from "../com.awot.lg-c6.sdPlugin/bin/glyphs.js";
+import { stripOf } from "../com.awot.lg-c6.sdPlugin/bin/strip-image.js";
+import { fit, measure, textMarkup } from "../com.awot.lg-c6.sdPlugin/bin/text.js";
 import { REMOTE_PAGE, REMOTE_PROFILE } from "../com.awot.lg-c6.sdPlugin/bin/remote-page.js";
 import { SOUND_ROUTES, soundRequest, summarizeSoundTest, testTarget } from "../com.awot.lg-c6.sdPlugin/bin/sound.js";
 import { PERMISSIONS, registrationMessage } from "../com.awot.lg-c6.sdPlugin/bin/registration.js";
@@ -156,9 +161,9 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
   const pairing = { startedAt: now - 30_000, until: now + 90_000 };
   const waking = { startedAt: now - 10_000, until: now + 30_000 };
 
-  assert.equal(progressOf(pairing, now), 0.25);
-  assert.equal(progressOf({ startedAt: 0, until: 0 }, 5), 1);
-  assert.equal(progressOf(null, now), 0);
+  assert.equal(turnOf(0), 0);
+  assert.equal(turnOf(TURN_MS / 4), 0.25);
+  assert.equal(turnOf(TURN_MS * 3 + TURN_MS / 2), 0.5, "round and round");
 
   const power = (s, k) => {
     const f = powerFace(s, k);
@@ -175,7 +180,7 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
   assert.equal(power(tv(), { flash: { kind: "paired", until: now + 1 } }), "Paired/on");
   assert.equal(power(tv(), { flash: { kind: "paired", until: now } }), "On/on", "a flash ends");
   assert.equal(power(tv({ paired: false }), { flash: { kind: "pairFailed", until: now + 1 } }), "Pair failed/error");
-  assert.equal(powerFace(tv({ isOn: false, waking }), {}).progress, 0.25);
+  assert.equal(powerFace(tv({ isOn: false, waking }), {}).turn, turnOf(now), "the ring turns while waking");
 
   const laptop = { input: "HDMI_1", label: "Laptop", glyph: "laptop" };
   const ps5 = { input: "HDMI_2", label: "PS5", glyph: "gamepad" };
@@ -196,33 +201,56 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
   assert.equal(input(tv({ paired: false, pairing }), ps5, { pairingHere: true }), "Allow on TV/HDMI 2/pending");
   assert.equal(input(tv({ inputs: [{ id: "HDMI_1", appId: "com.webos.app.hdmi1x" }], appId: "com.webos.app.hdmi1x" }), laptop), "Laptop/HDMI 1/active", "by the TV's own app id");
 
-  assert.deepEqual(inputSettings({}), { input: "HDMI_1", glyph: "hdmi", label: "HDMI 1", tag: "HDMI 1" });
-  assert.deepEqual(inputSettings({ input: "HDMI_3", label: "  ", glyph: "rocket" }), { input: "HDMI_3", glyph: "hdmi", label: "HDMI 3", tag: "HDMI 3" });
+  assert.deepEqual(inputSettings({}), { input: "HDMI_1", glyph: "hdmi", label: "HDMI 1", sound: "", tag: "HDMI 1" });
+  assert.deepEqual(inputSettings({ input: "HDMI_3", label: "  ", glyph: "rocket" }), { input: "HDMI_3", glyph: "hdmi", label: "HDMI 3", sound: "", tag: "HDMI 3" });
   assert.equal(inputSettings({ input: "HDMI_1; drop table" }).input, "HDMI_1", "a setting that is no input id");
 
+  // 1.2: one symbol list for every Input key, and the sound an Input key can set.
+  assert.deepEqual(INPUT_GLYPHS, ["hdmi", "laptop", "pc", "gamepad", "arcade", "box"]);
+  for (const g of INPUT_GLYPHS) assert.ok(GLYPH_NAMES.includes(g), `${g} is drawn`);
+  assert.equal(inputSettings({ sound: "tv_speaker" }).sound, "tv_speaker");
+  assert.equal(inputSettings({ sound: "external_optical" }).sound, "external_optical");
+  for (const other of ["leave", "", "external_arc", null, 3]) assert.equal(inputSettings({ sound: other }).sound, "", `${other}: leave the sound`);
+  const game = { input: "HDMI_2", label: "Game", glyph: "arcade", sound: "tv_speaker" };
+  const onHdmi2 = (soundOutput, over) => tv({ appId: "com.webos.app.hdmi2", volume: { level: 20, muted: false, soundOutput }, ...over });
+  assert.equal(input(onHdmi2("tv_speaker"), game), "Game/HDMI 2/active", "input and sound both there: lit");
+  assert.equal(input(onHdmi2("external_optical"), game), "Game/HDMI 2/idle", "the input but not the sound: not lit");
+  assert.equal(input(tv({ volume: { level: 20, soundOutput: "tv_speaker" } }), game), "Game/HDMI 2/idle", "the sound but not the input: not lit");
+  assert.equal(input(onHdmi2(null), game), "Game/HDMI 2/idle", "the sound not known: not lit");
+  assert.equal(input(onHdmi2("external_optical"), game, { soundClaim: { output: "tv_speaker", until: now + 1 } }), "Game/HDMI 2/active", "pressed: lit before the TV says where its sound is");
+  assert.equal(input(onHdmi2("external_optical"), game, { soundClaim: { output: "tv_speaker", until: now } }), "Game/HDMI 2/idle", "after the claim, the TV's word");
+  assert.equal(input(onHdmi2("external_optical"), { ...game, sound: "leave" }), "Game/HDMI 2/active", "a key that leaves the sound: the input is enough");
+
+  // The strip is one image; its record says what it shows (strip-image.js).
+  const shown = (fb) => stripOf(fb.canvas);
   const strip = (s, k) => {
-    const f = volumeFeedback(s, k);
-    return `${f.value.value}|${f.sub.value}|${f.indicator.enabled === false ? "-" : f.indicator.value}`;
+    const r = shown(volumeFeedback(s, k));
+    return `${r.value}|${r.sub}|${r.note}|${r.bar ?? "-"}`;
   };
-  assert.equal(strip(tv({ configured: false, paired: false })), "Set up|Add the TV's IP address|-");
-  assert.equal(strip(tv({ paired: false })), "Pair|Press to pair|-");
-  assert.equal(strip(tv({ paired: false, pairing }), { pairingHere: true }), "Allow|on the TV|-");
-  assert.equal(strip(tv({ isOn: false })), "Off|TV is off|-");
-  assert.equal(strip(tv({ isOn: false, waking })), "Waking…||-");
-  assert.equal(strip(tv()), "20||20");
-  assert.equal(strip(tv({ volume: { level: 20, muted: true } })), "Muted||20");
-  assert.equal(strip(tv({ volume: { level: 18, muted: false, soundOutput: "external_optical" } })), "18|Optical out|18", "optical, nothing known against it yet");
-  assert.equal(strip(tv({ volume: { level: 18, muted: true, soundOutput: "external_optical", adjustable: false } })), "Optical out|Set it on the amp|-", "a device that doesn't follow the TV: no level, no Muted");
-  assert.equal(strip(tv({ volume: { level: 18, soundOutput: "external_optical", adjustable: false } }), { claim: { level: 19, until: now + 1 } }), "Optical out|Set it on the amp|-", "not even while turning");
-  assert.equal(strip(tv({ volume: { level: 18, soundOutput: "external_arc", adjustable: false } })), "HDMI ARC|Set it on the amp|-");
-  const iconFor = (soundOutput) => volumeFeedback(tv({ volume: { level: 18, soundOutput, adjustable: false } })).icon;
-  assert.notEqual(iconFor("external_optical"), iconFor("external_arc"), "the optical symbol for optical, the speaker for the rest");
-  assert.equal(strip(tv({ volume: null })), "—||-", "on, but no reading yet");
-  assert.equal(strip(tv(), { claim: { level: 31, until: now + 1 } }), "31||31", "what was turned, before the TV confirms it");
-  assert.equal(volumeFeedback(tv(), { claim: { level: 31, until: now + 1 } }).value.color, "#3CD3F7", "drawn cyan while turning");
-  assert.equal(volumeFeedback(tv()).value.color, "#F1F4F8");
-  assert.equal(strip(tv(), { claim: { muted: true, until: now + 1 } }), "Muted||20");
-  assert.equal(strip(tv(), { claim: { level: 31, until: now } }), "20||20", "a claim ends");
+  assert.equal(strip(tv({ configured: false, paired: false })), "Set up|Enter the TV’s IP||-");
+  assert.equal(strip(tv({ paired: false })), "Pair|Press to pair||-");
+  assert.equal(strip(tv({ paired: false, pairing }), { pairingHere: true }), "Allow|on the TV||-");
+  assert.equal(strip(tv({ isOn: false })), "Off|TV is off||-");
+  assert.equal(strip(tv({ isOn: false, waking })), "Waking…|||-");
+  assert.equal(strip(tv()), "20|||20");
+  assert.equal(strip(tv({ volume: { level: 20, muted: true } })), "Muted|||20");
+  assert.equal(strip(tv({ volume: { level: 18, muted: false, soundOutput: "external_optical" } })), "18||Optical|18", "optical, nothing known against it yet: said beside the header");
+  assert.equal(strip(tv({ volume: { level: 18, muted: true, soundOutput: "external_optical", adjustable: false } })), "Optical out|Set it on the amp||-", "a device that doesn't follow the TV: no level, no Muted");
+  assert.equal(strip(tv({ volume: { level: 18, soundOutput: "external_optical", adjustable: false } }), { claim: { level: 19, until: now + 1 } }), "Optical out|Set it on the amp||-", "not even while turning");
+  assert.equal(strip(tv({ volume: { level: 18, soundOutput: "external_arc", adjustable: false } })), "HDMI ARC|Set it on the amp||-");
+  const glyphFor = (soundOutput) => shown(volumeFeedback(tv({ volume: { level: 18, soundOutput, adjustable: false } }))).glyph;
+  assert.equal(glyphFor("external_optical"), "optical", "the optical plug for optical");
+  assert.equal(glyphFor("external_arc"), "volume", "the speaker for the rest");
+  assert.equal(strip(tv({ volume: null })), "—|||-", "on, but no reading yet");
+  assert.equal(strip(tv(), { claim: { level: 31, until: now + 1 } }), "31|||31", "what was turned, before the TV confirms it");
+  assert.equal(shown(volumeFeedback(tv(), { claim: { level: 31, until: now + 1 } })).tone, "live", "drawn cyan while turning");
+  assert.equal(shown(volumeFeedback(tv())).tone, "idle");
+  assert.equal(shown(volumeFeedback(tv({ volume: { level: 20, muted: true } }))).tone, "muted", "Muted in red");
+  assert.equal(shown(volumeFeedback(tv({ isOn: false }))).tone, "off");
+  assert.equal(strip(tv(), { claim: { muted: true, until: now + 1 } }), "Muted|||20");
+  assert.equal(strip(tv(), { claim: { level: 31, until: now } }), "20|||20", "a claim ends");
+  assert.equal(strip(tv({ volume: { level: 9, soundOutput: "external_arc" } })), "9||HDMI ARC|9");
+  assert.equal(strip(tv({ volume: { level: 9, soundOutput: "headphone" } })), "9|||9", "a name that doesn't fit beside the header is left out, not cut");
   assert.equal(soundOutputLabel("tv_speaker"), "");
   assert.equal(soundOutputLabel("external_arc"), "HDMI ARC");
   assert.equal(soundOutputLabel("some_new_output"), "Some new output");
@@ -249,11 +277,10 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
     const suffix = action.UUID.split(".").pop();
     const panel = await readFile(plugin(action.PropertyInspectorPath), "utf8");
     assert.ok(panel.includes(`data-for="${suffix}"`), `${action.PropertyInspectorPath} has a section for ${suffix}`);
-    if (action.Encoder) {
-      const layout = JSON.parse(await readFile(plugin(action.Encoder.layout), "utf8"));
-      assert.equal(layout.id, action.UUID, `${action.Encoder.layout} is this dial's layout`);
-    }
+    if (action.Encoder) assert.equal(action.Encoder.layout, "layouts/strip.json", `${action.Name}: the strip is one image`);
   }
+  const layout = JSON.parse(await readFile(plugin("layouts/strip.json"), "utf8"));
+  assert.deepEqual(layout.items.map((i) => [i.key, i.type, i.rect.join(" ")]), [["canvas", "pixmap", "0 0 200 100"]], "one image over the whole slice");
   const pkg = JSON.parse(await readFile(plugin("package.json"), "utf8"));
   assert.equal(`${pkg.version}.0`, manifest.Version, "package.json and manifest.json have the same version");
   console.log("ok  panels share one TV section; manifest, plugin.js and package.json agree");
@@ -312,26 +339,32 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
   assert.equal(face(buttonFace(tv(), { button: "LEFT" }, { held: true })), "left//on", "lit while held");
   assert.equal(face(buttonFace(tv({ isOn: false }), { button: "BACK" })), "back/Back/standby");
 
-  const strip = (f) => `${f.value.value}|${f.sub.value}`;
+  const strip = (f) => {
+    const r = stripOf(f.canvas);
+    return `${r.value}|${r.sub}`;
+  };
+  const tone = (f) => stripOf(f.canvas).tone;
   const choices = [
     { input: "HDMI_1", label: "Laptop", glyph: "laptop", tag: "HDMI 1", appId: "com.webos.app.hdmi1" },
     { input: "HDMI_2", label: "PS5", glyph: "gamepad", tag: "HDMI 2", appId: "com.webos.app.hdmi2" },
   ];
   assert.equal(strip(inputDialFeedback(tv({ appId: "com.webos.app.hdmi1" }), { choices })), "Laptop|HDMI 1", "at rest: what is on screen");
   assert.equal(strip(inputDialFeedback(tv(), { choices, browsing: { index: 1, until: now + 1 } })), "‹ PS5 ›|Press to switch");
-  assert.equal(inputDialFeedback(tv(), { choices, browsing: { index: 1, until: now + 1 } }).value.color, "#FFC978", "browsing is amber");
-  assert.equal(strip(inputDialFeedback(tv(), { choices, browsing: { index: 1, until: now } })), "An app|Turn to browse inputs", "browsing ends");
-  assert.equal(strip(inputDialFeedback(tv({ apps: [{ id: "netflix", title: "Netflix" }] }), { choices })), "Netflix|Turn to browse inputs");
+  assert.equal(tone(inputDialFeedback(tv(), { choices, browsing: { index: 1, until: now + 1 } })), "pending", "browsing is amber");
+  assert.equal(strip(inputDialFeedback(tv(), { choices, browsing: { index: 1, until: now } })), "An app|Turn to browse", "browsing ends");
+  assert.equal(strip(inputDialFeedback(tv({ apps: [{ id: "netflix", title: "Netflix" }] }), { choices })), "Netflix|Turn to browse");
+  const long = strip(inputDialFeedback(tv(), { choices: [{ input: "HDMI_3", label: "Streaming box in the den", glyph: "box", tag: "HDMI 3" }], browsing: { index: 0, until: now + 1 } }));
+  assert.match(long, /^‹ Stream.*… ›\|Press to switch$/, `a long name is cut inside the arrows: ${long}`);
   assert.equal(strip(inputDialFeedback(tv({ isOn: false }), { choices })), "Off|TV is off");
   assert.equal(strip(inputDialFeedback(tv({ isOn: false }), { choices, browsing: { index: 0, until: now + 1 } })), "‹ Laptop ›|Press to switch", "browsing works while the TV is off");
   assert.equal(strip(inputDialFeedback(tv({ appId: "x" }), { choices, claim: { input: "HDMI_2", until: now + 1 } })), "PS5|HDMI 2", "switched: shown before the TV says so");
   assert.equal(strip(inputDialFeedback(tv({ paired: false }), { choices })), "Pair|Press to pair");
   assert.equal(strip(navigateFeedback(tv(), {})), "Left/Right|Press: OK");
   assert.equal(strip(navigateFeedback(tv(), { axis: "vertical" })), "Up/Down|Press: OK");
-  assert.equal(navigateFeedback(tv(), {}, { activeUntil: now + 1 }).value.color, "#3CD3F7", "just used: cyan");
+  assert.equal(tone(navigateFeedback(tv(), {}, { activeUntil: now + 1 })), "live", "just used: cyan");
   assert.equal(strip(navigateFeedback(tv({ isOn: false }), {})), "Off|TV is off");
   assert.equal(strip(playbackFeedback(tv())), "Play/Pause|Turn: seek");
-  assert.equal(strip(playbackFeedback(tv({ configured: false }))), "Set up|Add the TV's IP address");
+  assert.equal(strip(playbackFeedback(tv({ configured: false }))), "Set up|Enter the TV’s IP");
   console.log("ok  v1.1: button frames, apps and play state, Screen, App, page and remote-button keys, three dials");
 }
 
@@ -428,4 +461,26 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
   assert.equal(stuck.works, false);
   assert.equal(stuck.verdict, "The sound moved to the TV speakers late, and no way put it back: set it to optical in the TV's sound settings.");
   console.log("ok  the sound test: the four ways and what is sent for each, the target, the verdict in words");
+}
+
+// ---- 1.2: words drawn as Geist outlines (text.js) ----------------------------------------
+{
+  const LABEL = { size: 20, weight: 600 };
+  assert.ok(Math.abs(measure("Allow on TV", LABEL) - 112.5) < 0.1, `"Allow on TV" measures what Draft 2 says (${measure("Allow on TV", LABEL).toFixed(2)})`);
+  assert.equal(fit("Allow on TV", 120, LABEL), "Allow on TV");
+  assert.equal(fit("Living room", 120, LABEL), "Living room", "110.9 px: fits");
+  assert.equal(fit("Living room streaming box", 120, LABEL), "Living…", "cut at a word (Living room… would be 124 px), no space before the ellipsis");
+  assert.equal(fit("Supercalifragilistic", 120, LABEL).endsWith("…"), true, "one long word: cut within it");
+  assert.ok(measure(fit("Supercalifragilistic", 120, LABEL), LABEL) <= 120);
+  const VALUE = { size: 36, weight: 600, tabular: true };
+  assert.equal(measure("11", VALUE), measure("88", VALUE), "the volume in tabular figures: the number doesn't jiggle");
+  assert.notEqual(measure("11", { size: 36 }), measure("88", { size: 36 }), "(the font's own figures are proportional)");
+  const drawn = textMarkup("PS5", "#FFFFFF", { x: 72, y: 116, anchor: "middle", ...LABEL });
+  assert.match(drawn, /^<path d="M[^"]+" fill="#FFFFFF"\/>$/, "outlines, not text");
+  const other = textMarkup("ትግርኛ 🎮", "#FFFFFF", { x: 72, y: 116, anchor: "middle", ...LABEL });
+  assert.match(other, /^<text [^>]*>ትግርኛ 🎮<\/text>$/, "characters Geist doesn't have: SVG text in the computer's font");
+  assert.match(textMarkup(`A&B <"x">`, "#FFF", { x: 0, y: 0, size: 20, weight: 600 }), /^<path /, "markup characters are just letters");
+  assert.match(textMarkup("😀 <b>", "#FFF", { x: 0, y: 0, size: 20 }), /&lt;b&gt;/, "and escaped in the fallback");
+  assert.equal(textMarkup("   ", "#FFF", { x: 0, y: 0, size: 20 }), "", "nothing to draw");
+  console.log("ok  text: Geist's measures as in Draft 2, fitting with an ellipsis, tabular figures, outlines, a fallback for other scripts");
 }

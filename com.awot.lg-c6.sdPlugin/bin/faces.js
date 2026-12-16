@@ -7,10 +7,14 @@
 //   pairingHere  this key started the pairing that is under way
 //   wakingHere   this key's press is waking the TV
 //   claim        { input, until }  the input pressed last, shown as on screen until the TV says
+//   soundClaim   { output, until }  the sound output an Input key moved to, the same way
 
 import { inputAppId } from "./tv.js";
 
-export const INPUT_GLYPHS = Object.freeze(["hdmi", "laptop", "gamepad", "box"]);
+/** The symbols an Input key can have, in the settings' order. */
+export const INPUT_GLYPHS = Object.freeze(["hdmi", "laptop", "pc", "gamepad", "arcade", "box"]);
+/** Where an Input key can put the sound, as webOS names the outputs. Anything else: leave it. */
+export const SOUND_CHOICES = Object.freeze({ tv_speaker: "TV speakers", external_optical: "optical" });
 const DEFAULT_INPUT = "HDMI_1";
 
 /** "HDMI_2" → "HDMI 2"; any other id as it is. */
@@ -19,23 +23,26 @@ export const inputTag = (id) => {
   return m ? `HDMI ${m[1]}` : String(id ?? "");
 };
 
-/** An Input key's settings, with the defaults filled in. */
+/**
+ * An Input key's settings, with the defaults filled in. An Input key is also what other remotes
+ * call a scene: besides the input it can put the sound somewhere (`sound`, "" to leave it).
+ */
 export function inputSettings(settings = {}) {
   const raw = typeof settings?.input === "string" ? settings.input.trim() : "";
   const input = /^[A-Za-z0-9_]{1,32}$/.test(raw) ? raw : DEFAULT_INPUT;
   const glyph = INPUT_GLYPHS.includes(settings?.glyph) ? settings.glyph : "hdmi";
   const label = String(settings?.label ?? "").trim() || inputTag(input);
-  return { input, glyph, label, tag: inputTag(input) };
+  const sound = Object.hasOwn(SOUND_CHOICES, settings?.sound) ? settings.sound : "";
+  return { input, glyph, label, sound, tag: inputTag(input) };
 }
 
-/** How far along an activity { startedAt, until } is, 0..1. */
-export function progressOf(activity, now) {
-  if (!activity) return 0;
-  const span = activity.until - activity.startedAt;
-  return span > 0 ? Math.max(0, Math.min(1, (now - activity.startedAt) / span)) : 1;
-}
+/** How long the working ring takes to go round once. */
+export const TURN_MS = 1200;
 
-const pairingFace = (s) => ({ glyph: "pairWait", label: "Allow on TV", mode: "pending", progress: progressOf(s.pairing, s.now) });
+/** Where the working ring is at `now`, 0..1 of a turn: it turns while something is under way. */
+export const turnOf = (now) => (now % TURN_MS) / TURN_MS;
+
+const pairingFace = (s) => ({ glyph: "pairWait", label: "Allow on TV", mode: "pending", turn: turnOf(s.now) });
 
 function flashFace(k, now) {
   if (!k?.flash || k.flash.until <= now) return null;
@@ -51,25 +58,30 @@ export function powerFace(s, k = {}) {
   if (!s.configured) return { glyph: "pairWait", label: "Set up", mode: "idle" };
   if (s.pairing && k.pairingHere) return pairingFace(s);
   if (!s.paired) return { glyph: "pairWait", label: "Pair TV", mode: "idle" };
-  if (s.waking) return { glyph: "power", label: "Waking…", mode: "pending", progress: progressOf(s.waking, s.now) };
+  if (s.waking) return { glyph: "power", label: "Waking…", mode: "pending", turn: turnOf(s.now) };
   if (s.isOn) return { glyph: "power", label: "On", mode: "on" };
   if (s.problem?.code === "WAKE_TIMEOUT") return { glyph: "power", label: "Offline", mode: "offline" };
   return { glyph: "power", label: "Standby", mode: "standby" };
 }
 
-/** An Input key: lit (cyan bar) while its input is on screen, dim while the TV is off. */
+/**
+ * An Input key: lit while its input is on screen, and, when the key sets the sound, while the
+ * sound is there too; dim while the TV is off.
+ */
 export function inputFace(s, settings, k = {}) {
-  const { input, glyph, label, tag } = inputSettings(settings);
+  const { input, glyph, label, sound, tag } = inputSettings(settings);
   const flash = flashFace(k, s.now);
   if (flash) return { ...flash, sub: tag };
   if (s.pairing && k.pairingHere) return { ...pairingFace(s), sub: tag };
   const base = { glyph, label, sub: tag };
   if (!s.configured || !s.paired) return { ...base, mode: "standby" };
-  if (s.waking && k.wakingHere) return { ...base, label: "Waking…", mode: "pending", progress: progressOf(s.waking, s.now) };
+  if (s.waking && k.wakingHere) return { ...base, label: "Waking…", mode: "pending", turn: turnOf(s.now) };
   if (!s.isOn) return { ...base, mode: "standby" };
   const claimed = k.claim && k.claim.until > s.now ? k.claim.input === input : null;
   const onScreen = claimed ?? s.appId === inputAppId(input, s.inputs);
-  return { ...base, mode: onScreen ? "active" : "idle" };
+  const output = k.soundClaim && k.soundClaim.until > s.now ? k.soundClaim.output : s.volume?.soundOutput;
+  const soundThere = !sound || output === sound;
+  return { ...base, mode: onScreen && soundThere ? "active" : "idle" };
 }
 
 // ---- v1.1 ------------------------------------------------------------------------------
@@ -119,7 +131,7 @@ export function appFace(s, settings, k = {}) {
   if (!id) return { glyph: "apps", label: "Pick an app", mode: "idle" };
   const base = { glyph: "apps", label };
   if (!s.configured || !s.paired) return { ...base, mode: "standby" };
-  if (s.waking && k.wakingHere) return { ...base, label: "Waking…", mode: "pending", progress: progressOf(s.waking, s.now) };
+  if (s.waking && k.wakingHere) return { ...base, label: "Waking…", mode: "pending", turn: turnOf(s.now) };
   if (!s.isOn) return { ...base, mode: "standby" };
   const claimed = k.appClaim && k.appClaim.until > s.now ? k.appClaim.id === id : null;
   return { ...base, mode: (claimed ?? s.appId === id) ? "active" : "idle" };

@@ -1,11 +1,10 @@
-// Draws docs/keys.png, the picture in the README: every key state and the volume strip, made
-// by the plugin's own drawing code (bin/key-image.js, bin/faces.js, bin/strip.js). The strip is
-// drawn by the Stream Deck app from layouts/volume.json; here it is imitated from the same
-// layout and the same values, close enough to show what it says.
+// Draws docs/keys.png, the picture in the README: every key state and the dials' strips, made by
+// the plugin's own drawing code (bin/key-image.js, bin/strip-image.js, bin/faces.js,
+// bin/strip.js), so it shows exactly what the deck will.
 //
 //   node test/keys-sheet.mjs [output.png]
 
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -17,14 +16,15 @@ const load = (file) => import(pathToFileURL(path.join(pluginDir, "bin", file)).h
 const { keySvg } = await load("key-image.js");
 const { appFace, buttonFace, inputFace, pageFace, powerFace, screenFace } = await load("faces.js");
 const { inputDialFeedback, navigateFeedback, playbackFeedback, volumeFeedback } = await load("strip.js");
-const readLayout = async (name) => JSON.parse(await readFile(path.join(pluginDir, "layouts", `${name}.json`), "utf8"));
-const layouts = { volume: await readLayout("volume"), input: await readLayout("input"), navigate: await readLayout("navigate"), playback: await readLayout("playback") };
 const { Resvg } = createRequire(path.join(pluginDir, "package.json"))("@resvg/resvg-js");
 
 const now = 1_000_000;
-const tv = (over) => ({ configured: true, paired: true, isOn: true, online: true, appId: "com.webos.app.hdmi1", inputs: null, volume: { level: 24, muted: false, soundOutput: "tv_speaker" }, pairing: null, waking: null, problem: null, now, ...over });
+const tv = (over) => ({ configured: true, paired: true, isOn: true, online: true, appId: "com.webos.app.hdmi1", inputs: null, volume: { level: 24, muted: false, soundOutput: "tv_speaker", adjustable: true }, pairing: null, waking: null, problem: null, now, ...over });
+const onHdmi2 = (soundOutput) => tv({ appId: "com.webos.app.hdmi2", volume: { level: 24, muted: false, soundOutput, adjustable: true } });
 const laptop = { input: "HDMI_1", label: "Laptop", glyph: "laptop" };
 const ps5 = { input: "HDMI_2", label: "PS5", glyph: "gamepad" };
+const game = { input: "HDMI_2", label: "Game", glyph: "arcade", sound: "tv_speaker" };
+const at = (turn) => now - (now % 1200) + turn * 1200; // a moment when the working ring has turned that far
 
 const rows = [
   {
@@ -32,7 +32,7 @@ const rows = [
     keys: [
       ["On", powerFace(tv())],
       ["Standby", powerFace(tv({ isOn: false, online: false }))],
-      ["Waking", powerFace(tv({ isOn: false, waking: { startedAt: now - 15000, until: now + 25000 } }))],
+      ["Waking", powerFace(tv({ isOn: false, waking: { startedAt: now - 15000, until: now + 25000 }, now: at(0.05) }))],
       ["Offline", powerFace(tv({ isOn: false, online: false, problem: { code: "WAKE_TIMEOUT" } }))],
     ],
   },
@@ -41,22 +41,23 @@ const rows = [
     keys: [
       ["Set up", powerFace(tv({ configured: false, paired: false }))],
       ["Not paired", powerFace(tv({ paired: false }))],
-      ["Prompt on TV", powerFace(tv({ paired: false, pairing: { startedAt: now - 40000, until: now + 80000 } }), { pairingHere: true })],
+      ["Prompt on TV", powerFace(tv({ paired: false, pairing: { startedAt: now - 40000, until: now + 80000 }, now: at(0.55) }), { pairingHere: true })],
       ["Paired", powerFace(tv(), { flash: { kind: "paired", until: now + 1 } })],
       ["Failed", powerFace(tv({ paired: false }), { flash: { kind: "pairFailed", until: now + 1 } })],
     ],
   },
   {
-    title: "Inputs",
+    title: "Inputs: the input, and the sound if you choose",
     keys: [
       ["On screen", inputFace(tv(), laptop)],
       ["Ready", inputFace(tv(), ps5)],
-      ["Pressed, TV off", inputFace(tv({ isOn: false, waking: { startedAt: now - 10000, until: now + 30000 } }), ps5, { wakingHere: true })],
-      ["TV off", inputFace(tv({ isOn: false, online: false }), ps5)],
+      ["HDMI 2 + speakers", inputFace(onHdmi2("tv_speaker"), game)],
+      ["Sound elsewhere", inputFace(onHdmi2("external_optical"), game)],
+      ["Pressed, TV off", inputFace(tv({ isOn: false, waking: { startedAt: now - 10000, until: now + 30000 }, now: at(0.3) }), game, { wakingHere: true })],
     ],
   },
   {
-    title: "Screen, apps, the remote page (v1.1)",
+    title: "Screen, apps, the remote page",
     keys: [
       ["Screen on", screenFace(tv())],
       ["Panel off", screenFace(tv({ screenOff: true }))],
@@ -66,7 +67,7 @@ const rows = [
     ],
   },
   {
-    title: "Page 2: the remote (v1.1)",
+    title: "Page 2: the remote",
     keys: [
       ["To page 1", pageFace({ to: "tv" })],
       ["Up", buttonFace(tv(), { button: "UP" })],
@@ -76,7 +77,7 @@ const rows = [
     ],
   },
   {
-    title: "More remote buttons (v1.1)",
+    title: "More remote buttons",
     keys: [
       ["Left", buttonFace(tv(), { button: "LEFT" })],
       ["Down, held", buttonFace(tv(), { button: "DOWN" }, { held: true })],
@@ -89,21 +90,27 @@ const rows = [
 
 const choices = [
   { input: "HDMI_1", label: "Laptop", glyph: "laptop", tag: "HDMI 1", appId: "com.webos.app.hdmi1" },
-  { input: "HDMI_2", label: "PS5", glyph: "gamepad", tag: "HDMI 2", appId: "com.webos.app.hdmi2" },
+  { input: "HDMI_2", label: "Game", glyph: "arcade", tag: "HDMI 2", appId: "com.webos.app.hdmi2" },
 ];
-const dials = [
-  ["Browse Inputs", "input", inputDialFeedback(tv(), { choices })],
-  ["Browsing", "input", inputDialFeedback(tv(), { choices, browsing: { index: 1, until: now + 1000 } })],
-  ["Navigate", "navigate", navigateFeedback(tv(), { axis: "horizontal" })],
-  ["Playback", "playback", playbackFeedback(tv())],
-];
-
-const strips = [
-  ["Resting", volumeFeedback(tv())],
-  ["Turning", volumeFeedback(tv(), { claim: { level: 31, until: now + 1000 } })],
-  ["Muted", volumeFeedback(tv({ volume: { level: 31, muted: true, soundOutput: "tv_speaker" } }))],
-  ["Sound on optical", volumeFeedback(tv({ volume: { level: 18, muted: false, soundOutput: "external_optical", adjustable: false } }))],
-  ["TV off", volumeFeedback(tv({ isOn: false, online: false }))],
+const stripRows = [
+  {
+    title: "TV Volume dial (touch strip)",
+    strips: [
+      ["Resting", volumeFeedback(tv())],
+      ["Turning", volumeFeedback(tv(), { claim: { level: 31, until: now + 1000 } })],
+      ["Muted", volumeFeedback(tv({ volume: { level: 31, muted: true, soundOutput: "tv_speaker", adjustable: true } }))],
+      ["Sound on optical", volumeFeedback(tv({ volume: { level: 18, muted: false, soundOutput: "external_optical", adjustable: false } }))],
+    ],
+  },
+  {
+    title: "The other dials",
+    strips: [
+      ["Browse Inputs", inputDialFeedback(tv(), { choices })],
+      ["Browsing", inputDialFeedback(tv(), { choices, browsing: { index: 1, until: now + 1000 } })],
+      ["Navigate", navigateFeedback(tv(), { axis: "horizontal" })],
+      ["Playback", playbackFeedback(tv())],
+    ],
+  },
 ];
 
 const KEY = 144;
@@ -111,82 +118,54 @@ const GAP = 28;
 const PAD = 48;
 const LABEL_H = 34;
 const ROW_TITLE = 40;
-const font = "Inter, Segoe UI, Helvetica Neue, Arial, sans-serif";
+const STRIP_W = 200; // a slice at its real size, like the keys
+const STRIP_H = 100;
+const font = "Geist";
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-// Each picture goes in as a nested <svg> rather than an <image>: an embedded image gets no fonts
-// in resvg, and its text would be missing. Ids are made unique, or every key would share the
-// first key's glow.
+// Each picture goes in as a nested <svg>, with its gradient ids made its own: in one document,
+// every key would otherwise take the first key's gradients.
 let nested = 0;
-function image(svg, x, y, w, h) {
+function picture(svg, x, y, w, h) {
   const n = ++nested;
   return svg
     .replace(/^<svg [^>]*viewBox="([^"]+)">/, (_m, viewBox) => `<svg x="${x}" y="${y}" width="${w}" height="${h}" viewBox="${viewBox}">`)
-    .replaceAll('id="glow"', `id="glow${n}"`)
-    .replaceAll("url(#glow)", `url(#glow${n})`);
+    .replace(/id="([A-Za-z]+)"/g, `id="$1-${n}"`)
+    .replace(/url\(#([A-Za-z]+)\)/g, `url(#$1-${n})`);
 }
-
-/** The strip as the Stream Deck app would lay it out from its layout (layouts/*.json). */
-function stripSvg(feedback, layout = layouts.volume) {
-  const item = (key) => layout.items.find((i) => i.key === key);
-  const parts = [`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><rect width="200" height="100" fill="#0B0C0F"/>`];
-  for (const it of layout.items) {
-    const [x, y, w, h] = it.rect;
-    const fb = feedback[it.key];
-    if (it.type === "text") {
-      const value = typeof fb === "object" ? fb?.value ?? it.value : fb ?? it.value;
-      const color = (typeof fb === "object" && fb?.color) || it.color;
-      const size = (typeof fb === "object" && fb?.font?.size) || it.font.size;
-      parts.push(`<text x="${x}" y="${y + h / 2 + size * 0.36}" font-family="${font}" font-size="${size}" font-weight="${it.font.weight}" fill="${color}">${esc(value)}</text>`);
-    } else if (it.type === "pixmap" && typeof fb === "string" && fb) {
-      parts.push(`<image x="${x}" y="${y}" width="${w}" height="${h}" href="${fb}"/>`);
-    } else if (it.type === "bar" && fb?.enabled !== false) {
-      parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${it.bar_bg_c}"/>`);
-      parts.push(`<rect x="${x}" y="${y}" width="${(w * (fb?.value ?? 0)) / 100}" height="${h}" rx="3" fill="${fb?.bar_fill_c ?? it.bar_fill_c}"/>`);
-    }
-  }
-  parts.push("</svg>");
-  return parts.join("");
-}
+const stripSvg = (feedback) => Buffer.from(feedback.canvas.split(",")[1], "base64").toString("utf8");
+const caption = (text, x, y) => `<text x="${x}" y="${y}" text-anchor="middle" font-family="${font}" font-size="13" font-weight="500" fill="#9AA3B2">${esc(text)}</text>`;
+const heading = (text, y) => `<text x="${PAD}" y="${y}" font-family="${font}" font-size="15" font-weight="600" fill="#A3ACBA">${esc(text)}</text>`;
 
 const width = PAD * 2 + 5 * KEY + 4 * GAP;
-const STRIP_W = 200 * 1.2;
 let y = PAD;
 const body = [];
-body.push(`<text x="${PAD}" y="${y + 20}" font-family="${font}" font-size="22" font-weight="700" fill="#F1F4F8">LG C6 for Stream Deck: what the keys show</text>`);
+body.push(`<text x="${PAD}" y="${y + 20}" font-family="${font}" font-size="22" font-weight="600" fill="#F1F4F8">LG C6 for Stream Deck: what the keys show</text>`);
 y += 52;
 for (const row of rows) {
-  body.push(`<text x="${PAD}" y="${y + 18}" font-family="${font}" font-size="15" font-weight="600" fill="#A3ACBA">${esc(row.title)}</text>`);
+  body.push(heading(row.title, y + 18));
   y += ROW_TITLE;
-  row.keys.forEach(([caption, face], i) => {
+  row.keys.forEach(([text, face], i) => {
     const x = PAD + i * (KEY + GAP);
-    body.push(image(keySvg(face), x, y, KEY, KEY));
-    body.push(`<text x="${x + KEY / 2}" y="${y + KEY + 22}" text-anchor="middle" font-family="${font}" font-size="13" fill="#9AA3B2">${esc(caption)}</text>`);
+    body.push(picture(keySvg(face), x, y, KEY, KEY));
+    body.push(caption(text, x + KEY / 2, y + KEY + 22));
   });
   y += KEY + LABEL_H + 12;
 }
-body.push(`<text x="${PAD}" y="${y + 18}" font-family="${font}" font-size="15" font-weight="600" fill="#A3ACBA">TV Volume dial (touch strip)</text>`);
-y += ROW_TITLE;
 const stripGap = (width - PAD * 2 - 4 * STRIP_W) / 3;
-strips.slice(0, 4).forEach(([caption, fb], i) => {
-  const x = PAD + i * (STRIP_W + stripGap);
-  body.push(image(stripSvg(fb), x, y, STRIP_W, 120));
-  body.push(`<text x="${x + STRIP_W / 2}" y="${y + 120 + 22}" text-anchor="middle" font-family="${font}" font-size="13" fill="#9AA3B2">${esc(caption)}</text>`);
-});
-y += 120 + LABEL_H + 8;
-const offX = PAD;
-body.push(image(stripSvg(strips[4][1]), offX, y, STRIP_W, 120));
-body.push(`<text x="${offX + STRIP_W / 2}" y="${y + 120 + 22}" text-anchor="middle" font-family="${font}" font-size="13" fill="#9AA3B2">${esc(strips[4][0])}</text>`);
-y += 120 + LABEL_H + 8;
-body.push(`<text x="${PAD}" y="${y + 18}" font-family="${font}" font-size="15" font-weight="600" fill="#A3ACBA">The v1.1 dials (touch strip)</text>`);
-y += ROW_TITLE;
-dials.forEach(([caption, layoutName, fb], i) => {
-  const x = PAD + i * (STRIP_W + stripGap);
-  body.push(image(stripSvg(fb, layouts[layoutName]), x, y, STRIP_W, 120));
-  body.push(`<text x="${x + STRIP_W / 2}" y="${y + 120 + 22}" text-anchor="middle" font-family="${font}" font-size="13" fill="#9AA3B2">${esc(caption)}</text>`);
-});
-y += 120 + LABEL_H + PAD - 10;
+for (const row of stripRows) {
+  body.push(heading(row.title, y + 18));
+  y += ROW_TITLE;
+  row.strips.forEach(([text, feedback], i) => {
+    const x = PAD + i * (STRIP_W + stripGap);
+    body.push(picture(stripSvg(feedback), x, y, STRIP_W, STRIP_H));
+    body.push(caption(text, x + STRIP_W / 2, y + STRIP_H + 22));
+  });
+  y += STRIP_H + LABEL_H + 12;
+}
+y += PAD - 22;
 
-const sheet = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${y}" viewBox="0 0 ${width} ${y}"><rect width="${width}" height="${y}" fill="#15181D"/>${body.join("")}</svg>`;
-const png = new Resvg(sheet, { fitTo: { mode: "width", value: width }, font: { loadSystemFonts: true, defaultFontFamily: "DejaVu Sans" } }).render().asPng();
+const sheet = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${y}" viewBox="0 0 ${width} ${y}"><rect width="${width}" height="${y}" fill="#0E1013"/>${body.join("")}</svg>`;
+const fontFiles = ["Geist-SemiBold.ttf", "Geist-Medium.ttf"].map((f) => path.join(pluginDir, "fonts", f));
+const png = new Resvg(sheet, { fitTo: { mode: "width", value: width }, font: { fontFiles, loadSystemFonts: false, defaultFontFamily: "Geist" } }).render().asPng();
 await writeFile(out, png);
 console.log(`wrote ${path.relative(process.cwd(), out)} (${width} × ${y})`);

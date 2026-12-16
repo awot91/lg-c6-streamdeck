@@ -87,7 +87,9 @@ The next step would be to remember the TV's certificate fingerprint at pairing a
 
 ### 10. One drawing for every key, checked as a picture
 
-Every key face is SVG from one function (`key-image.js`), so the live keys, the action-list icons, the keys' first look and `docs/keys.png` cannot drift apart; `test/looks.mjs` fails if a committed image no longer matches the code. It also renders each state with a real SVG renderer and looks at the pixels that carry the state: the cyan bar of a lit input, the red dot of Offline, the amber ring of Waking. The SVG sticks to what any renderer draws the same way (no CSS, no filters, no `pathLength`), and the text uses the system's font.
+Every key face is SVG from one function (`key-image.js`), so the live keys, the action-list icons, the keys' first look and `docs/keys.png` cannot drift apart; `test/looks.mjs` fails if a committed image no longer matches the code. It also renders each state with a real SVG renderer and looks at the pixels that carry the state: the light behind an active symbol, the dimmer standby key, the red dot of a fault, the amber ring and where it has turned to. The SVG sticks to what any renderer draws the same way: paths, rects, circles, linear and radial gradients (no CSS, no filters, no `pathLength`).
+
+Since 1.2 the look is Draft 2's, and its words are drawn as the outlines of Geist's letters (`text.js`), not as SVG text. The Stream Deck app draws SVG text in a font the computer has, Geist is on none, and a fallback font would change every label's width; outlines look the same everywhere, measured as Draft 2 measures them ("Allow on TV" is 112.5 px at 20 px). The two weights ship in `fonts/` and opentype.js reads them, with kerning and, for the volume, tabular figures. A label too wide for the 120 px between the margins is cut at a word with an ellipsis, never set smaller; a label in a script Geist lacks falls back to SVG text, so it still shows. The drawing is cached by text, so a repaint costs well under a millisecond a key.
 
 ### 11. Buttons go over the button channel, which opens on the first press
 
@@ -105,13 +107,25 @@ The profile is written by `test/make-profile.mjs` from `bin/remote-page.js`, in 
 
 ### 13. Sound switching is tested on the TV before anything is built on it
 
-Input keys that also set the sound (speakers for the PC, optical for the PS5) only make sense if a key can switch the TV's sound, and nobody knows yet whether a C6 on webOS 26 lets an unsigned pairing do that. Clients have used four ways: the sound service (`apiadapter/audio/changeSoundOutput`, what Home Assistant's library sends), the settings service (`settings/setSystemSettings`, which needs WRITE_SETTINGS), and each of them run by the TV itself through an alert whose close action is the internal call (bscpylgtv's "luna request"). So 1.1.1 ships a test (`bin/sound.js`) before the feature: it tries the four in turn, counts one only once the TV's own reading of its output has moved (some requests are accepted and do nothing), stops at the first that works, puts the sound back the same way, and shows each answer in the panel. Its result decides how the Sound option is built, or whether it is.
+Input keys that also set the sound (speakers for the PC, optical for the PS5) only make sense if a key can switch the TV's sound, and nobody knows yet whether a C6 on webOS 26 lets an unsigned pairing do that. Clients have used four ways: the sound service (`apiadapter/audio/changeSoundOutput`, what Home Assistant's library sends), the settings service (`settings/setSystemSettings`, which needs WRITE_SETTINGS), and each of them run by the TV itself through an alert whose close action is the internal call (bscpylgtv's "luna request"). So 1.1.1 ships a test (`bin/sound.js`) before the feature: it tries the four in turn, counts one only once the TV's own reading of its output has moved (some requests are accepted and do nothing), stops at the first that works, puts the sound back the same way, and shows each answer in the panel. Its result decides how the Sound option is built, or whether it is. On a C6 with webOS 26 the first way, the sound service, worked, and 1.2 builds on it (decision 14).
+
+### 14. An Input key is also a scene
+
+Draft 2 had a separate Scene key that ran steps in order (wake, then HDMI 2, then optical out), marked with a bolt. Its steps are an Input key's plus one, so 1.2 makes them one action: an Input key may also put the sound on the TV speakers or optical. One action means one list of symbols, one settings panel and one way to be lit, and the tag can stay the port.
+
+A key is lit only while both its input and its sound are where it puts them, so it tells the truth about the TV: *Game* (HDMI 2, speakers) goes dark when the sound is moved to optical with the remote. The sound comes from two readings, the volume subscription and the sound-output subscription, because not every firmware reports a change of output in the volume reading. A press shows the key lit at once (claims, as for inputs) and the TV's readings take over a few seconds later. The steps run in order and a failed one stops the rest: a refused input leaves the sound alone, and a refused sound leaves the input switched and the key dark, with the warning triangle and the TV's words in the log.
+
+Keys use the sound service only, the way the test found to work. Of the other three, two put an alert on the screen, and the settings service was never needed on a C6; they stay in the test, so a TV that refuses the sound service can still be diagnosed from the panel. The Browse Inputs dial switches to an input with a key as the key would, sound included, since it already shows that key's name and symbol.
+
+### 15. Each strip slice is one image
+
+The Stream Deck app draws a dial's strip from a layout of text, bar and image items, and those can't draw Draft 2's surface, Geist, the bar's thumb or tabular figures. So every dial's layout is one image item over the whole 200 × 100 slice (`layouts/strip.json`), and `strip-image.js` draws the slice the way `key-image.js` draws a key. The cost is an image of about 5 KB per change instead of a few fields; a turn of the volume sends one per level the strip shows, which the app takes in its stride. The tests read a slice back from a record written into the image, as they read keys.
 
 ## How it is tested
 
 There is no TV in a test run, so the tests build one. `test/rig/sim-tv.mjs` is a C6 as far as the plugin can tell: wss with a self-signed certificate, the handshake, the webOS 26 rule that refuses a signed manifest, prompts that are allowed, denied or ignored, readings pushed to subscribers, power states with and without Quick Start+, a TV that is off and resets connections, Wake-on-LAN on a UDP port that only its own MAC addresses wake. `test/rig/mock-streamdeck.mjs` plays the Stream Deck app, as in the Element IV plugin.
 
-- **`e2e.mjs`** starts the **real plugin process** between the two and checks what the keys and the strip show, situation by situation: pairing from a key and from the panel, a refused pairing, inputs that follow the remote, the dial, power off and on, waking from an Input key, a TV that does not wake, a panel writing back an old record, a TV that forgot the pairing, a TV that goes away in the middle of a request.
+- **`e2e.mjs`** starts the **real plugin process** between the two and checks what the keys and the strip show, situation by situation: pairing from a key and from the panel, a refused pairing, inputs that follow the remote, the dial, power off and on, waking from an Input key, a TV that does not wake, a panel writing back an old record, a TV that forgot the pairing, a TV that goes away in the middle of a request; since 1.2, Input keys that set the sound: lit only while both are there, waking first, a refused sound, the dial doing as the key does.
 - **`ssap.mjs`** runs the protocol and the TV layer on their own against the simulated TV: the order of the handshake, answers out of order, timeouts, a TV that stops answering pings.
 - **`units.mjs`** and **`looks.mjs`**: the pure parts, and the images.
 
@@ -126,7 +140,8 @@ Every push runs all of it on Windows and Linux. `PLUGIN=<folder> node test/e2e.m
 - how long the TV takes from a magic packet to accepting connections, with and without Quick Start+;
 - v1.1: the Stream Deck app adding *LG C6 Remote* on the first press of **Remote ›**, and switching back with **‹ TV**;
 - v1.1: the button channel's address (wss on 3001, or ws on 3000 for the wss twin to be tried), and every button name doing what its key says, `QMENU` and the seek buttons especially;
-- v1.1: whether `listLaunchPoints` is answered for this pairing (if not, the App key offers common apps), and which apps report a play state.
+- v1.1: whether `listLaunchPoints` is answered for this pairing (if not, the App key offers common apps), and which apps report a play state;
+- 1.2: the Stream Deck app drawing the keys' gradients and the strip's one image as resvg does (the tests render with resvg), and how long the C6 takes to move its sound after the request.
 
 ## Questions worth having an answer to
 

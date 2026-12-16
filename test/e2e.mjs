@@ -162,7 +162,7 @@ check("a TV that doesn't say, but turns the volume down on optical: one try, no 
   await deck.launch();
   const dial = deck.show("volume");
   await strip(deck, dial, "12");
-  assert.equal(deck.strip(dial).sub, "Optical out");
+  assert.equal(deck.strip(dial).note, "Optical", "where the sound goes, beside the header");
   const t = Date.now();
   dial.rotate(1);
   await strip(deck, dial, "Optical out");
@@ -457,7 +457,7 @@ check("Browse Inputs: without Input keys the TV's own names; an app in front is 
   const dial = deck.show("input-dial");
   await strip(deck, dial, "PC");
   dial.rotate(1);
-  await strip(deck, dial, "‹ PlayStation 5 ›", 1000);
+  await strip(deck, dial, "‹ PlaySta… ›", 1000); // the TV's name, cut to fit between the arrows at Draft 2's size
   dial.tap();
   sim.setApp("netflix");
   await strip(deck, dial, "An app");
@@ -542,6 +542,97 @@ check("Test sound switching: with the TV off it says to turn it on, and sends no
   const answer = await deck.askPanel(key, { event: "soundTest" });
   assert.deepEqual(answer, { event: "soundTest", state: "error", message: "Turn the TV on first." });
   assert.equal(sim.soundRequests.length, 0);
+});
+
+// ---- 1.2: an Input key can put the sound somewhere too ---------------------------------
+
+const game = { input: "HDMI_2", label: "Game", glyph: "arcade", sound: "tv_speaker" };
+const pcOnOptical = { input: "HDMI_1", label: "PC", glyph: "pc", sound: "external_optical" };
+const outputs = (sim) => sim.soundRequests.map((r) => `${r.route}:${r.output}`);
+
+check("an Input key with a sound: input and sound in one press, lit at once, and only while both are there", async ({ sim, deck }) => {
+  sim.soundOutput = "external_optical";
+  await deck.launch();
+  const gameKey = deck.show("input", { settings: game, column: 0 });
+  const pcKey = deck.show("input", { settings: pcOnOptical, column: 1 });
+  await deck.until(() => mode(deck, pcKey) === "active" && mode(deck, gameKey) === "idle", 5000, "PC lit (HDMI 1 on optical), Game not");
+  assert.equal(deck.face(gameKey).sub, "HDMI 2", "the tag is the port");
+  const t = gameKey.keyDown();
+  await deck.until(() => mode(deck, gameKey) === "active" && mode(deck, pcKey) === "idle", 1000, "Game lit at once, PC dark");
+  await deck.until(() => sim.appId === "com.webos.app.hdmi2" && sim.soundOutput === "tv_speaker", 3000, "HDMI 2 on the TV speakers");
+  assert.deepEqual(outputs(sim), ["direct:tv_speaker"], "by the sound service, once");
+  assert.equal(deck.alerts(gameKey, t), 0);
+  await sleep(2800); // past the key's own claims: the TV's readings decide now
+  assert.equal(mode(deck, gameKey), "active");
+  sim.setSoundOutput("external_optical"); // the sound moved with the TV's remote
+  await deck.until(() => mode(deck, gameKey) === "idle", 2000, "Game dark: its sound isn't there");
+  sim.setApp("com.webos.app.hdmi1");
+  await deck.until(() => mode(deck, pcKey) === "active", 2000, "PC lit: its input and its sound");
+});
+
+check("an Input key whose sound is already there switches only the input; one that leaves the sound never touches it", async ({ sim, deck }) => {
+  await deck.launch();
+  const gameKey = deck.show("input", { settings: game, column: 0 });
+  const laptopKey = deck.show("input", { settings: { ...laptop, sound: "leave" }, column: 1 });
+  await deck.until(() => mode(deck, laptopKey) === "active", 5000, "Laptop lit");
+  gameKey.keyDown();
+  await deck.until(() => sim.appId === "com.webos.app.hdmi2", 3000, "HDMI 2");
+  await deck.until(() => mode(deck, gameKey) === "active", 2000, "Game lit");
+  sim.setSoundOutput("external_optical");
+  laptopKey.keyDown();
+  await deck.until(() => sim.appId === "com.webos.app.hdmi1", 3000, "HDMI 1");
+  await sleep(300);
+  assert.deepEqual(outputs(sim), [], "no sound requests");
+  assert.equal(sim.soundOutput, "external_optical");
+  await deck.until(() => mode(deck, laptopKey) === "active", 2000, "Laptop lit, wherever the sound is");
+});
+
+check("an Input key with a sound pressed while the TV is off: Waking…, then the input, then the sound", async ({ sim, deck }) => {
+  sim.soundOutput = "external_optical";
+  sim.powerOff();
+  await deck.launch();
+  const power = deck.show("power");
+  const gameKey = deck.show("input", { settings: game, column: 1 });
+  await shows(deck, power, "Standby");
+  gameKey.keyDown();
+  await deck.until(() => label(deck, gameKey) === "Waking…", 2000, "Waking… on the Game key");
+  await deck.until(() => sim.on && sim.appId === "com.webos.app.hdmi2" && sim.soundOutput === "tv_speaker", 8000, "on, HDMI 2, TV speakers");
+  await deck.until(() => mode(deck, gameKey) === "active" && label(deck, gameKey) === "Game", 3000, "Game lit");
+});
+
+check("a TV that refuses the sound: the input still switches, a warning, the key stays dark, the log says why", async ({ sim, deck }) => {
+  sim.soundSwitch = "none";
+  sim.soundOutput = "external_optical";
+  await deck.launch();
+  const gameKey = deck.show("input", { settings: game });
+  await deck.until(() => mode(deck, gameKey) === "idle", 5000, "Game idle");
+  const t = gameKey.keyDown();
+  await deck.until(() => deck.alerts(gameKey, t) === 1, 6000, "a warning");
+  assert.equal(sim.appId, "com.webos.app.hdmi2", "the input switched");
+  assert.equal(sim.soundOutput, "external_optical", "the sound didn't");
+  await deck.until(() => mode(deck, gameKey) === "idle", 3000, "not lit: the sound isn't where it puts it");
+  assert.match(await deck.logText(), /Sound to TV speakers: .*401 insufficient permissions/);
+});
+
+check("Browse Inputs: an input with a key switches as the key does, sound included", async ({ sim, deck }) => {
+  sim.soundOutput = "external_optical";
+  await deck.launch();
+  deck.show("input", { settings: laptop, column: 0 });
+  deck.show("input", { settings: game, column: 1 });
+  const dial = deck.show("input-dial");
+  await strip(deck, dial, "Laptop");
+  dial.rotate(1);
+  await strip(deck, dial, "‹ Game ›", 1000);
+  assert.equal(deck.strip(dial).glyph, "arcade", "the key's symbol");
+  dial.press();
+  await deck.until(() => sim.appId === "com.webos.app.hdmi2" && sim.soundOutput === "tv_speaker", 3000, "HDMI 2 on the TV speakers");
+  await strip(deck, dial, "Game");
+  dial.rotate(-1);
+  await strip(deck, dial, "‹ Laptop ›", 1000);
+  dial.press();
+  await deck.until(() => sim.appId === "com.webos.app.hdmi1", 3000, "HDMI 1");
+  await sleep(300);
+  assert.equal(sim.soundOutput, "tv_speaker", "Laptop leaves the sound where it is");
 });
 
 // ---- Runner ------------------------------------------------------------------------------------

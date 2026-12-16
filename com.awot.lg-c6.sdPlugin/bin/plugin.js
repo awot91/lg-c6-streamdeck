@@ -2,8 +2,9 @@
 //
 // Actions (v1):
 //   power   (key)   On ↔ off. On goes by Wake-on-LAN. Shows On, Standby, Waking…, Offline.
-//   input   (key)   Switches to one HDMI input, waking the TV first if needed. Lit (cyan bar)
-//                   while that input is on screen.
+//   input   (key)   Switches to one HDMI input, waking the TV first if needed, and (1.2) can
+//                   put the sound on the TV speakers or optical as well: what other remotes call a
+//                   scene. Lit while that input is on screen and the sound is where it puts it.
 //   volume  (dial)  Turn = TV volume, press or tap = mute. The strip shows the TV's own level.
 //
 // Actions (v1.1):
@@ -29,6 +30,8 @@ import {
   COMMON_APPS,
   REMOTE_BUTTONS,
   REPEATING_BUTTONS,
+  SOUND_CHOICES,
+  TURN_MS,
   appFace,
   appSettings,
   buttonFace,
@@ -155,6 +158,7 @@ const keyInfo = new Map(); // action id → { settings, flash }
 let pairingOrigin = null; // the action that started the pairing under way, or "panel"
 let wakingOrigin = null; // the action whose press is waking the TV
 let inputClaim = null; // { input, until }: the input pressed last, shown as on screen until the TV says
+let soundClaim = null; // { output, until }: where an Input key just put the sound, the same way
 let volumeClaim = null; // { level?, muted?, until }: what was just turned or pressed on a dial
 let screenClaim = null; // { off, until }: what the Screen key was just pressed to
 let appClaim = null; // { id, until }: the app opened last, shown as in front until the TV says
@@ -188,6 +192,11 @@ function claimInput(input, ms) {
   setTimeout(repaintAll, ms + 50);
 }
 
+function claimSound(output, ms) {
+  soundClaim = { output, until: Date.now() + ms };
+  setTimeout(repaintAll, ms + 50);
+}
+
 function claimVolume(part, ms) {
   const live = volumeClaim && volumeClaim.until > Date.now() ? volumeClaim : {};
   volumeClaim = { ...live, ...part, until: Date.now() + ms };
@@ -213,7 +222,8 @@ function touch(actionId, ms = 400) {
 
 /**
  * The inputs the Browse Inputs dial goes through: the TV's HDMI inputs (HDMI 1–4 until it has
- * said), named as an Input key on the deck names them, else as the TV does.
+ * said), named as an Input key on the deck names them, else as the TV does. An input with a key
+ * takes that key's symbol and sound too, so the dial switches to it as the key would.
  */
 function inputChoices() {
   const listed = Array.isArray(tv.inputs) ? tv.inputs.filter((d) => /^HDMI_\d+$/i.test(d?.id ?? "")) : [];
@@ -231,7 +241,7 @@ function inputChoices() {
     const tvName = String(listed.find((d) => d.id === input)?.label ?? "").trim();
     const fromTv = tvName && tvName.replace(/\s/g, "").toLowerCase() !== tag.replace(/\s/g, "").toLowerCase() ? tvName : "";
     const label = (key?.named && key.label) || fromTv || tag;
-    return { input, tag, label, glyph: key?.glyph ?? "hdmi", appId: inputAppId(input, tv.inputs) };
+    return { input, tag, label, glyph: key?.glyph ?? "hdmi", sound: key?.sound ?? "", appId: inputAppId(input, tv.inputs) };
   });
 }
 
@@ -374,6 +384,7 @@ const keyContext = (action) => ({
   pairingHere: pairingOrigin === action.id,
   wakingHere: wakingOrigin === action.id,
   claim: inputClaim,
+  soundClaim,
   screenClaim,
   appClaim,
   held: held.has(action.id),
@@ -386,11 +397,11 @@ function paintKey(action, face) {
   send(action.setImage(image));
 }
 
-// The progress ring of "Waking…" and "Allow on TV" moves; repaint while one is showing.
+// The ring of "Waking…" and "Allow on TV" turns: repaint while one is showing, eight steps a turn.
 let ticker = null;
 function tick(s) {
   const busy = Boolean(s.pairing || s.waking);
-  if (busy && !ticker) ticker = setInterval(repaintAll, 500);
+  if (busy && !ticker) ticker = setInterval(repaintAll, TURN_MS / 8);
   if (!busy && ticker) {
     clearInterval(ticker);
     ticker = null;
@@ -434,6 +445,43 @@ function ready(action, what) {
     return false;
   }
   return !tv.pairing; // presses while the prompt is up are ignored
+}
+
+/**
+ * What an Input key does, and the Browse Inputs dial when it switches: the TV on if it is off,
+ * the input, then the sound output if the key has one (`choice`: { input, sound, tag }). Each
+ * is shown as done straight away and stays so until the TV's own readings take over; a step
+ * that fails stops there, with a warning on the key.
+ */
+async function switchTo(action, { input, sound, tag }) {
+  if (tv.isOn) claimInput(input, 3000);
+  else wakingOrigin = action.id;
+  if (sound && tv.isOn) claimSound(sound, 4000);
+  repaintAll();
+  try {
+    await tv.switchInput(input); // wakes the TV first if needed
+    claimInput(input, 1500); // the TV's own word on what is on screen follows shortly
+  } catch (err) {
+    inputClaim = null;
+    soundClaim = null;
+    return alert(action, `Switch to ${tag}: ${err.message}`);
+  } finally {
+    if (wakingOrigin === action.id) wakingOrigin = null;
+    repaintAll();
+  }
+  if (!sound) return;
+  if (tv.volume?.soundOutput === sound) return void (soundClaim = null);
+  claimSound(sound, 4000);
+  repaintAll();
+  try {
+    await tv.setSoundOutput(sound);
+    claimSound(sound, 2500); // until the TV says where its sound is
+  } catch (err) {
+    soundClaim = null;
+    alert(action, `Sound to ${SOUND_CHOICES[sound]}: ${err.message}`);
+  } finally {
+    repaintAll();
+  }
 }
 
 // ---- Actions ----------------------------------------------------------------------------
@@ -487,21 +535,9 @@ class InputKey extends TvAction {
 
   async onKeyDown(ev) {
     const action = ev.action;
-    const { input } = inputSettings(ev.payload.settings);
-    if (!ready(action, inputTag(input))) return;
-    if (tv.isOn) claimInput(input, 3000);
-    else wakingOrigin = action.id;
-    repaintAll();
-    try {
-      await tv.switchInput(input);
-      claimInput(input, 1500); // the TV's own word on what is on screen follows shortly
-    } catch (err) {
-      inputClaim = null;
-      alert(action, `Switch to ${inputTag(input)}: ${err.message}`);
-    } finally {
-      if (wakingOrigin === action.id) wakingOrigin = null;
-      repaintAll();
-    }
+    const choice = inputSettings(ev.payload.settings);
+    if (!ready(action, choice.tag)) return;
+    await switchTo(action, choice);
   }
 }
 
@@ -698,19 +734,7 @@ class InputDial extends TvAction {
     const choice = inputChoices()[live.index];
     browsing.delete(action.id);
     if (!choice || !ready(action, choice.tag)) return repaintAll();
-    if (tv.isOn) claimInput(choice.input, 3000);
-    else wakingOrigin = action.id;
-    repaintAll();
-    try {
-      await tv.switchInput(choice.input);
-      claimInput(choice.input, 1500);
-    } catch (err) {
-      inputClaim = null;
-      alert(action, `Switch to ${choice.tag}: ${err.message}`);
-    } finally {
-      if (wakingOrigin === action.id) wakingOrigin = null;
-      repaintAll();
-    }
+    await switchTo(action, choice);
   }
 
   onTouchTap(ev) {

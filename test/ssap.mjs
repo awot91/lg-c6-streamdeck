@@ -517,6 +517,36 @@ check("tv: power off, switch inputs (retrying a TV that refuses for a moment), v
   tv.configure({ address: null });
 });
 
+check("tv: sets the sound output by the sound service, and hears where it is from either reading", async (sim) => {
+  sim.keys.add("k");
+  sim.soundOutput = "external_optical";
+  sim.volumeReportsOutput = false; // only the sound-output subscription says where the sound goes
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await until(() => tv.isOn && tv.volume?.soundOutput === "external_optical", 3000, "the output, from the sound-output reading");
+  await tv.setSoundOutput("tv_speaker");
+  assert.deepEqual(sim.soundRequests.map((r) => `${r.route}:${r.output}:${r.result}`), ["direct:tv_speaker:works"]);
+  await until(() => tv.volume.soundOutput === "tv_speaker", 2000, "the TV's word that it moved");
+  sim.setSoundOutput("external_optical"); // moved with the TV's own remote
+  await until(() => tv.volume.soundOutput === "external_optical", 2000, "followed");
+  tv.configure({ address: null });
+});
+
+check("tv: a sound output the TV refuses is asked for once more (it can refuse just after waking), then fails", async (sim) => {
+  sim.keys.add("k");
+  sim.soundSwitch = "none";
+  const tv = newTv(sim);
+  tv.configure({ address: sim.address, clientKey: "k" });
+  await until(() => tv.isOn, 3000, "on");
+  const t0 = Date.now();
+  await assert.rejects(tv.setSoundOutput("external_optical"), /401 insufficient permissions/);
+  assert.equal(sim.soundRequests.length, 2, "twice");
+  assert.ok(Date.now() - t0 >= 900, "a second apart");
+  assert.equal(sim.soundOutput, "tv_speaker");
+  tv.configure({ address: null });
+  await assert.rejects(tv.setSoundOutput("tv_speaker"), { code: "OFFLINE" });
+});
+
 check("tv: switching an input that keeps being refused opens the input's app instead", async (sim) => {
   sim.keys.add("k");
   const tv = newTv(sim);

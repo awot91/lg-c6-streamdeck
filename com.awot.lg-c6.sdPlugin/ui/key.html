@@ -20,13 +20,24 @@
         <sdpi-select setting="glyph" placeholder="HDMI plug (default)">
           <option value="hdmi">HDMI plug</option>
           <option value="laptop">Laptop</option>
+          <option value="pc">PC</option>
           <option value="gamepad">Game controller</option>
+          <option value="arcade">Arcade stick</option>
           <option value="box">Streaming box</option>
         </sdpi-select>
       </sdpi-item>
+      <sdpi-item label="Sound">
+        <sdpi-select setting="sound" placeholder="Leave it where it is (default)">
+          <option value="leave">Leave it where it is</option>
+          <option value="tv_speaker">TV speakers</option>
+          <option value="external_optical">Optical</option>
+        </sdpi-select>
+      </sdpi-item>
       <div class="note">
-        The key lights up while this input is on screen, also when you switch with the TV's own remote. Pressed while the
-        TV is off, it turns the TV on first. The list shows the names the TV has for its inputs once it has been reached.
+        A press turns the TV on if needed, switches to this input and, with a Sound choice, puts the sound there too. The
+        key lights up while this input is on screen (and the sound is where the key puts it), also when you change them
+        with the TV's own remote. The Browse Inputs dial switches to this input the same way. The list shows the names the
+        TV has for its inputs once it has been reached.
       </div>
     </div>
 
@@ -118,7 +129,7 @@
     </sdpi-item>
     <div id="soundResult" class="sound-result" hidden></div>
     <div class="note">
-      Finds out whether keys can switch this TV's sound (for the coming Sound option): moves the sound to the other
+      Finds out whether keys can switch this TV's sound (an Input key's Sound choice): moves the sound to the other
       output, TV speakers or optical, for a few seconds and back, trying each way the TV might allow. Best with nothing
       playing; the TV may flash a message.
     </div>

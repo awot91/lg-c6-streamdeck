@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0
+
+The Draft 2 look, and scenes folded into the Input key.
+
+- **An Input key can set the sound too.** Each Input key has a **Sound** choice: leave it where it is, TV speakers, or optical. A press turns the TV on if needed, switches to the input, then moves the sound by the TV's sound service, the way 1.1.1's test found to work on a C6. The key is lit only while both its input and its sound are there, also when they are changed with the TV's remote. This is Draft 2's scene as one key, with no *SCENE* tag or bolt: the tag is the port.
+- **One list of symbols for every Input key**: HDMI plug, laptop, PC, game controller, arcade stick, streaming box.
+- **Browse Inputs** switches to an input that has a key as the key does, sound included, and shows the key's symbol.
+- **The Draft 2 look** on every key: lit from above, cyan light behind an active symbol (no more cyan bar), an amber ring that turns while waking or pairing, a red dot on faults, a dimmer key in standby, Tabler symbols, and Geist type drawn as outlines, so the keys look the same on every computer.
+- **Each dial's strip is one image** with the keys' surface and type, TV Volume included: the level in tabular figures over a bar, a thumb while turning, *Muted* in red, the sound output beside the header.
+- The plugin brings Geist (SIL Open Font License) and opentype.js (MIT) and draws Tabler Icons (MIT); the licences are in `licenses/`.
+
 ## 1.1.1
 
 - **Test sound switching**, in the TV section of every key's and dial's settings. It tries the four ways a client can move the TV's sound (the sound service, the settings service, and each of them through a TV alert), stops at the first that actually moves it, puts the sound back the same way, and lists what the TV answered to each. It decides whether input keys can get a Sound option (speakers or optical), which only works if the TV lets this pairing switch the sound.

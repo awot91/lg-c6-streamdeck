@@ -28,8 +28,8 @@ export function staticImages() {
     // Action list: the symbol in white on transparent, as Elgato's guidelines ask.
     "imgs/actions/power/icon.svg": white("power"),
     "imgs/actions/input/icon.svg": white("hdmi"),
-    "imgs/actions/volume/icon.svg": white("speaker"),
-    "imgs/actions/volume/encoder.svg": white("speaker"),
+    "imgs/actions/volume/icon.svg": white("volume"),
+    "imgs/actions/volume/encoder.svg": white("volume"),
     "imgs/actions/screen/icon.svg": white("screen"),
     "imgs/actions/app/icon.svg": white("apps"),
     "imgs/actions/page/icon.svg": white("remote"),
@@ -43,7 +43,7 @@ export function staticImages() {
     // What a key shows before the plugin has painted it.
     "imgs/actions/power/key.svg": keySvg({ glyph: "power", label: "Standby", mode: "standby" }),
     "imgs/actions/input/key.svg": keySvg({ glyph: "hdmi", label: "HDMI 1", sub: "HDMI 1", mode: "idle" }),
-    "imgs/actions/volume/key.svg": keySvg({ glyph: "speaker", label: "TV Volume", mode: "idle" }),
+    "imgs/actions/volume/key.svg": keySvg({ glyph: "volume", label: "TV Volume", mode: "idle" }),
     "imgs/actions/screen/key.svg": keySvg({ glyph: "screen", label: "Screen", mode: "standby" }),
     "imgs/actions/app/key.svg": keySvg({ glyph: "apps", label: "App", mode: "idle" }),
     "imgs/actions/page/key.svg": keySvg({ glyph: "remote", label: "Remote ›", mode: "idle" }),
