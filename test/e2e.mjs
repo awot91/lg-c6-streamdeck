@@ -614,7 +614,7 @@ check("a TV that refuses the sound: the input still switches, a warning, the key
   assert.match(await deck.logText(), /Sound to TV speakers: .*401 insufficient permissions/);
 });
 
-check("Browse Inputs: an input with a key switches as the key does, sound included", async ({ sim, deck }) => {
+check("Browse Inputs: takes a key's name and symbol, but switches the input only, never the sound", async ({ sim, deck }) => {
   sim.soundOutput = "external_optical";
   await deck.launch();
   deck.show("input", { settings: laptop, column: 0 });
@@ -625,14 +625,11 @@ check("Browse Inputs: an input with a key switches as the key does, sound includ
   await strip(deck, dial, "‹ Game ›", 1000);
   assert.equal(deck.strip(dial).glyph, "arcade", "the key's symbol");
   dial.press();
-  await deck.until(() => sim.appId === "com.webos.app.hdmi2" && sim.soundOutput === "tv_speaker", 3000, "HDMI 2 on the TV speakers");
+  await deck.until(() => sim.appId === "com.webos.app.hdmi2", 3000, "HDMI 2");
   await strip(deck, dial, "Game");
-  dial.rotate(-1);
-  await strip(deck, dial, "‹ Laptop ›", 1000);
-  dial.press();
-  await deck.until(() => sim.appId === "com.webos.app.hdmi1", 3000, "HDMI 1");
-  await sleep(300);
-  assert.equal(sim.soundOutput, "tv_speaker", "Laptop leaves the sound where it is");
+  await sleep(500);
+  assert.equal(sim.soundOutput, "external_optical", "the sound stays where it was, though the Game key would move it");
+  assert.deepEqual(outputs(sim), [], "no sound requests from the dial");
 });
 
 // ---- Runner ------------------------------------------------------------------------------------

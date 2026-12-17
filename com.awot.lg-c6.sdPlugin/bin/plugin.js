@@ -222,8 +222,8 @@ function touch(actionId, ms = 400) {
 
 /**
  * The inputs the Browse Inputs dial goes through: the TV's HDMI inputs (HDMI 1–4 until it has
- * said), named as an Input key on the deck names them, else as the TV does. An input with a key
- * takes that key's symbol and sound too, so the dial switches to it as the key would.
+ * said), named as an Input key on the deck names them, else as the TV does, with that key's
+ * symbol. The dial switches inputs only: a key's Sound choice stays with the key.
  */
 function inputChoices() {
   const listed = Array.isArray(tv.inputs) ? tv.inputs.filter((d) => /^HDMI_\d+$/i.test(d?.id ?? "")) : [];
@@ -241,7 +241,7 @@ function inputChoices() {
     const tvName = String(listed.find((d) => d.id === input)?.label ?? "").trim();
     const fromTv = tvName && tvName.replace(/\s/g, "").toLowerCase() !== tag.replace(/\s/g, "").toLowerCase() ? tvName : "";
     const label = (key?.named && key.label) || fromTv || tag;
-    return { input, tag, label, glyph: key?.glyph ?? "hdmi", sound: key?.sound ?? "", appId: inputAppId(input, tv.inputs) };
+    return { input, tag, label, glyph: key?.glyph ?? "hdmi", appId: inputAppId(input, tv.inputs) };
   });
 }
 
@@ -449,7 +449,8 @@ function ready(action, what) {
 
 /**
  * What an Input key does, and the Browse Inputs dial when it switches: the TV on if it is off,
- * the input, then the sound output if the key has one (`choice`: { input, sound, tag }). Each
+ * the input, then the sound output if there is one (`choice`: { input, sound, tag }; the dial
+ * gives no sound). Each
  * is shown as done straight away and stays so until the TV's own readings take over; a step
  * that fails stops there, with a warning on the key.
  */
@@ -734,7 +735,7 @@ class InputDial extends TvAction {
     const choice = inputChoices()[live.index];
     browsing.delete(action.id);
     if (!choice || !ready(action, choice.tag)) return repaintAll();
-    await switchTo(action, choice);
+    await switchTo(action, { input: choice.input, tag: choice.tag }); // the input only, never the sound
   }
 
   onTouchTap(ev) {

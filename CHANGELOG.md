@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- **Browse Inputs switches the input only**, never the sound. It still shows an input's key's name and symbol; the Sound choice stays with the key (1.2.0 applied it from the dial too).
+
 ## 1.2.0
 
 The Draft 2 look, and scenes folded into the Input key.
