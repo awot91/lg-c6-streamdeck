@@ -12,3 +12,6 @@
 .sound-result .fail { color: #ff8a8a; font-weight: 600; margin-bottom: 4px; }
 .sound-result .busy { color: #ffb547; }
 .sound-result .route { color: #b9b9b9; }
+
+/* Under a Label field: how a label that won't fit whole will show on the key (label.js). */
+.label-preview { margin: 2px 10px 6px; color: #ffb547; font-size: 11px; line-height: 1.4; }

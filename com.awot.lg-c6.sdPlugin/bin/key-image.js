@@ -84,6 +84,9 @@ export function panelSvg({ width, height, inset, radius, colors, defs = "", over
   ].join("");
 }
 
+/** A label as a key shows it: whole, or cut with an ellipsis to fit the 120 px between the margins. */
+export const fitLabel = (label) => fit(label, LABEL.max, LABEL);
+
 /** A glyph's markup in grid units, in `color`; OK gets its letters, as outlines. */
 function glyphBody(name, color) {
   const body = GLYPHS[name] ?? GLYPHS.tv;
@@ -122,7 +125,7 @@ function ring(cx, cy, turn) {
 export function keySvg(face = {}) {
   const mode = LOOKS[face.mode] ? face.mode : "idle";
   const look = LOOKS[mode];
-  const label = fit(face.label, LABEL.max, LABEL);
+  const label = fitLabel(face.label);
   const sub = String(face.sub ?? "").trim().toUpperCase();
   const glyph = GLYPHS[face.glyph] ? face.glyph : "tv";
   // Without a label the glyph is centred on the key, as Draft 2 draws the arrows and OK.

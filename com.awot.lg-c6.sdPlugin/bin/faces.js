@@ -112,12 +112,16 @@ export const COMMON_APPS = Object.freeze([
 
 const APP_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
-/** An App key's settings: the app (typed id first, then the one picked), and its label. */
+/**
+ * An App key's settings: the app (typed id first, then the one picked), and its label. Without a
+ * typed label the key goes by the app's name: the plugin's own short one for the common apps
+ * ("Prime Video", where a TV may say "Amazon Prime Video"), else the TV's, else the id.
+ */
 export function appSettings(settings = {}, known = []) {
   const typed = String(settings?.customApp ?? "").trim();
   const picked = String(settings?.app ?? "").trim();
   const id = APP_ID.test(typed) ? typed : APP_ID.test(picked) ? picked : "";
-  const title = [...(known ?? []), ...COMMON_APPS].find((a) => a.id === id)?.title ?? id;
+  const title = [...COMMON_APPS, ...(known ?? [])].find((a) => a.id === id)?.title ?? id;
   const label = String(settings?.label ?? "").trim() || title || "App";
   return { id, label };
 }

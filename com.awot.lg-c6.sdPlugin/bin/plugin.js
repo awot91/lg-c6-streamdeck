@@ -44,7 +44,7 @@ import {
   powerFace,
   screenFace,
 } from "./faces.js";
-import { keyImage } from "./key-image.js";
+import { fitLabel, keyImage } from "./key-image.js";
 import { REMOTE_PROFILE } from "./remote-page.js";
 import { summarizeSoundTest } from "./sound.js";
 import { inputDialFeedback, navigateFeedback, playbackFeedback, volumeFeedback } from "./strip.js";
@@ -869,6 +869,21 @@ async function appItems() {
 }
 
 /**
+ * How a key's label will show on the key, for its settings panel (ui/label.js), with the same
+ * code that draws the key: the panel's current choices over the saved settings, so it follows
+ * the Label field as it is typed. Input and App keys only; the others have no label to set.
+ */
+function previewLabel(action, fromPanel) {
+  const kind = action?.manifestId;
+  if (kind !== UUID.input && kind !== UUID.app) return;
+  const typed = Object.fromEntries(["label", "input", "app", "customApp"].filter((k) => typeof fromPanel?.[k] === "string").map((k) => [k, fromPanel[k]]));
+  const settings = { ...(keyInfo.get(action.id)?.settings ?? {}), ...typed };
+  const label = kind === UUID.app ? appSettings(settings, tv.apps).label : inputSettings(settings).label;
+  const shown = fitLabel(label);
+  send(streamDeck.ui.sendToPropertyInspector({ event: "labelPreview", shown, cut: shown !== label }));
+}
+
+/**
  * The panel's "Test sound switching": tries every way of moving the TV's sound and puts it back,
  * answering the panel with "running", then the verdict and a line per way tried.
  */
@@ -890,6 +905,7 @@ async function runSoundTest() {
 streamDeck.ui.onSendToPlugin((ev) => {
   const event = ev.payload?.event;
   if (event === "soundTest") return void runSoundTest();
+  if (event === "labelPreview") return previewLabel(ev.action, ev.payload.settings);
   if (event === "pair") return void pairFrom(null);
   if (event === "status") return pushStatus(true);
   if (event === "getInputs") return send(streamDeck.ui.sendToPropertyInspector({ event, items: inputItems() }));

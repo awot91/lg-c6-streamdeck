@@ -74,6 +74,7 @@ export class SimTv {
   volume = 12;
   muted = false;
   soundOutput = "tv_speaker";
+  apps = [...APPS]; // the TV's launch points
   volumeReportsOutput = true; // false: a firmware whose volume reading doesn't say where the sound goes
   appId = "com.webos.app.hdmi1";
   inputs = [
@@ -436,7 +437,7 @@ export class SimTv {
     },
     "com.webos.applicationManager/listLaunchPoints": () => {
       if (this.refuseApps) throw new Error(INSUFFICIENT);
-      return { launchPoints: APPS.map((a) => ({ ...a, icon: "" })) };
+      return { launchPoints: this.apps.map((a) => ({ ...a, icon: "" })) };
     },
     [URIS.media]: () => ({ foregroundAppInfo: this.playState ? [{ appId: this.appId, playState: this.playState, windowId: "_Window_Id_1" }] : [] }),
     "audio/setVolume": ({ volume }) => {

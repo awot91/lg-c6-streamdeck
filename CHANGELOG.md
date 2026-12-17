@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2
+
+- **The settings say when a label won't fit.** Under the Label field of Input and App keys, a line shows how a label too wide for the key will show on it (*On the key: “PlayStatio…”*), while you type. The plugin measures it with the same code that draws the key. Labels stay one size on one line, as in Draft 2.
+- **Short names for common apps.** Without a label of yours, an App key for one of the common apps goes by the plugin's short name (*Prime Video*) rather than a long one from the TV (*Amazon Prime Video*, which would show as *Amazon…*). The settings list keeps the TV's names.
+
 ## 1.2.1
 
 - **Browse Inputs switches the input only**, never the sound. It still shows an input's key's name and symbol; the Sound choice stays with the key (1.2.0 applied it from the dial too).

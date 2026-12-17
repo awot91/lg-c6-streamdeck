@@ -632,6 +632,38 @@ check("Browse Inputs: takes a key's name and symbol, but switches the input only
   assert.deepEqual(outputs(sim), [], "no sound requests from the dial");
 });
 
+// ---- 1.2.2: long labels -----------------------------------------------------------------
+
+const preview = (deck, key, settings) => deck.askPanel(key, { event: "labelPreview", settings });
+const answer = (shown, cut) => ({ event: "labelPreview", shown, cut });
+
+check("label preview: the panel hears how a label will show on the key, as it is typed", async ({ deck }) => {
+  await deck.launch();
+  const key = deck.show("input", { settings: { input: "HDMI_2", label: "PS5" } });
+  await shows(deck, key, "PS5");
+  assert.deepEqual(await preview(deck, key, { label: "PS5" }), answer("PS5", false));
+  assert.deepEqual(await preview(deck, key, { label: "PlayStation 5" }), answer("PlayStatio…", true), "typed, not saved yet");
+  assert.deepEqual(await preview(deck, key, { label: "", input: "HDMI_3" }), answer("HDMI 3", false), "no label: the port, as just picked");
+  assert.deepEqual(await preview(deck, key, undefined), answer("PS5", false), "nothing from the panel: the saved label");
+  assert.equal(label(deck, key), "PS5", "the key itself is untouched");
+});
+
+check("App: the plugin's short name where the TV's is long; the panel says when a name will be cut", async ({ sim, deck }) => {
+  sim.apps = [...sim.apps, { id: "amazon", title: "Amazon Prime Video" }, { id: "com.example.tv", title: "Example Streaming Service" }];
+  await deck.launch();
+  const power = deck.show("power", { column: 2 });
+  const prime = deck.show("app", { settings: { app: "amazon" } });
+  const other = deck.show("app", { settings: { app: "com.example.tv" }, column: 1 });
+  await shows(deck, power, "On");
+  const listed = await deck.askPanel(prime, { event: "getApps" });
+  assert.ok(listed.items.some((i) => i.value === "amazon" && i.label === "Amazon Prime Video"), "the list keeps the TV's names");
+  await shows(deck, prime, "Prime Video");
+  await shows(deck, other, "Example…");
+  assert.deepEqual(await preview(deck, prime, { label: "", app: "amazon" }), answer("Prime Video", false));
+  assert.deepEqual(await preview(deck, other, { label: "", app: "com.example.tv" }), answer("Example…", true));
+  assert.deepEqual(await preview(deck, other, { label: "Example TV", app: "com.example.tv" }), answer("Example TV", false), "a shorter label of your own");
+});
+
 // ---- Runner ------------------------------------------------------------------------------------
 
 async function runOne({ name, run, options }) {

@@ -24,6 +24,7 @@ import {
   turnOf,
 } from "../com.awot.lg-c6.sdPlugin/bin/faces.js";
 import { GLYPH_NAMES } from "../com.awot.lg-c6.sdPlugin/bin/glyphs.js";
+import { fitLabel } from "../com.awot.lg-c6.sdPlugin/bin/key-image.js";
 import { stripOf } from "../com.awot.lg-c6.sdPlugin/bin/strip-image.js";
 import { fit, measure, textMarkup } from "../com.awot.lg-c6.sdPlugin/bin/text.js";
 import { REMOTE_PAGE, REMOTE_PROFILE } from "../com.awot.lg-c6.sdPlugin/bin/remote-page.js";
@@ -322,6 +323,8 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
   assert.deepEqual(appSettings({ app: "x.y" }, [{ id: "x.y", title: "XY" }]), { id: "x.y", label: "XY" }, "named as the TV names it");
   assert.equal(appSettings({ customApp: "bad id; rm" }).id, "", "no app id is that");
   assert.ok(COMMON_APPS.every((a) => appSettings({ app: a.id }).label === a.title));
+  assert.equal(appSettings({ app: "amazon" }, [{ id: "amazon", title: "Amazon Prime Video" }]).label, "Prime Video", "the plugin's short name before the TV's long one");
+  assert.equal(appSettings({ app: "amazon", label: "Amazon" }, [{ id: "amazon", title: "Amazon Prime Video" }]).label, "Amazon", "a typed label still wins");
   assert.equal(face(appFace(tv(), { app: "netflix" })), "apps/Netflix/active", "in front: lit");
   assert.equal(face(appFace(tv({ appId: "com.webos.app.hdmi1" }), { app: "netflix" })), "apps/Netflix/idle");
   assert.equal(face(appFace(tv({ isOn: false }), { app: "netflix" })), "apps/Netflix/standby");
@@ -482,5 +485,9 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
   assert.match(textMarkup(`A&B <"x">`, "#FFF", { x: 0, y: 0, size: 20, weight: 600 }), /^<path /, "markup characters are just letters");
   assert.match(textMarkup("😀 <b>", "#FFF", { x: 0, y: 0, size: 20 }), /&lt;b&gt;/, "and escaped in the fallback");
   assert.equal(textMarkup("   ", "#FFF", { x: 0, y: 0, size: 20 }), "", "nothing to draw");
+  assert.equal(fitLabel("PlayStation"), "PlayStation", "110.6 px");
+  assert.equal(fitLabel("PlayStation 5"), "PlayStatio…", "PlayStation… would be 125 px");
+  assert.equal(fitLabel("Xbox Series X"), "Xbox…");
+  assert.equal(fitLabel(""), "");
   console.log("ok  text: Geist's measures as in Draft 2, fitting with an ellipsis, tabular figures, outlines, a fallback for other scripts");
 }
