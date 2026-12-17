@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.3
+
+- **The remote page has its keys and dials.** The profile that comes with the plugin is now laid out the way the Stream Deck app exports profiles: a `package.json`, and the profile inside a `Profiles/` folder. Without them the app added *LG C6 Remote* as an empty profile. The file moved to `profiles/LG C6 Remote` and has new ids, so Stream Deck adds it as a new profile.
+- **Once, after installing:** delete the empty *LG C6 Remote* in Stream Deck's settings (Profiles), then press **Remote ›** and let Stream Deck add the new one.
+
 ## 1.2.2
 
 - **The settings say when a label won't fit.** Under the Label field of Input and App keys, a line shows how a label too wide for the key will show on it (*On the key: “PlayStatio…”*), while you type. The plugin measures it with the same code that draws the key. Labels stay one size on one line, as in Draft 2.

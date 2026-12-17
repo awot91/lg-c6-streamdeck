@@ -8,7 +8,7 @@ Controls an LG C6 OLED (webOS 26) from an Elgato Stream Deck + over the TV's own
 
 What is new in each version is in [CHANGELOG.md](CHANGELOG.md); how the plugin works inside, and why, in [docs/design.md](docs/design.md).
 
-> **On the real TV so far:** pairing, Power and the Input keys work on a C6 with webOS 26 (0.1.1), and so does switching its sound by the sound service (1.1.1's test). Everything else is tested against a simulated C6 that follows what is known about webOS 26 (see docs/design.md, *How it is tested*): the v1.1 keys and dials, and the remote page, which no real Stream Deck app has imported yet. The log says what happened on a first run.
+> **On the real TV so far:** pairing, Power and the Input keys work on a C6 with webOS 26 (0.1.1), and so does switching its sound by the sound service (1.1.1's test). Everything else is tested against a simulated C6 that follows what is known about webOS 26 (see docs/design.md, *How it is tested*): the v1.1 keys and dials, and the remote page, whose profile now follows what the Stream Deck app itself exports (1.2.3; the earlier one came in empty). The log says what happened on a first run.
 
 ## Actions
 
@@ -75,6 +75,7 @@ Log file: `%APPDATA%\Elgato\StreamDeck\Plugins\com.awot.lg-c6.sdPlugin\logs\com.
 | Everything shows **Standby** although the TV is on | The address is wrong, or the TV is on another network. The status line in the settings panel says what the plugin sees. |
 | Remote buttons, Navigate or Playback warn with *401 insufficient permissions* | The TV gives the button channel only to a pairing that asked for it. This plugin's pairing does; if the TV still refuses, pair again from a key's settings and choose *Allow*, and send the log. |
 | **Remote ›** does nothing | Stream Deck has not added the remote page: check the log and the Stream Deck app's profile list for *LG C6 Remote*. A profile it already has is never replaced, so after a plugin update that changes the page, delete the old one there first. |
+| The remote page is empty | That is the profile from 1.2.2 or before, which the Stream Deck app read as empty. With 1.2.3 or later installed, delete the empty *LG C6 Remote* in Stream Deck's settings (Profiles), then press **Remote ›** and let Stream Deck add the new one. |
 | The App key's list has only a few common apps | The TV did not share its own list (reading it takes a permission it may not give this pairing). Pick from the list, or type the app's id under *Other app id*. |
 
 ## Requirements
@@ -115,6 +116,6 @@ node test/e2e.mjs      the real plugin process between a mock Stream Deck app an
 
 On GitHub, `.github/workflows/ci.yml` runs all of them for every push, on Windows and on Linux, and then builds the installer. For a tag such as `v1.1.0` it also attaches the installer to a release of that name; the tag has to be the version in `manifest.json`.
 
-`node test/make-images.mjs` writes the static images (action list icons, the keys' first look, the plugin icon) from the same drawing code the plugin uses; `node test/keys-sheet.mjs` draws `docs/keys.png`; `node test/make-profile.mjs` writes the remote page's profile, `LG C6 Remote.streamDeckProfile`, from `bin/remote-page.js` (CI checks it is up to date). `npx @elgato/cli validate com.awot.lg-c6.sdPlugin` checks the manifest and the layouts.
+`node test/make-images.mjs` writes the static images (action list icons, the keys' first look, the plugin icon) from the same drawing code the plugin uses; `node test/keys-sheet.mjs` draws `docs/keys.png`; `node test/make-profile.mjs` writes the remote page's profile, `profiles/LG C6 Remote.streamDeckProfile`, from `bin/remote-page.js` (CI checks it is up to date). `npx @elgato/cli validate com.awot.lg-c6.sdPlugin` checks the manifest and the layouts.
 
 To release: the version in `manifest.json` and `package.json`, a section in `CHANGELOG.md`, `node test/make-profile.mjs` (the profile names the plugin's version), then a tag `vX.Y.Z`.

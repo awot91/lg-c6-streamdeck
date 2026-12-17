@@ -4,12 +4,18 @@
 // remote page is one: the Remote key goes there, and its "‹ TV" key goes back to whichever
 // profile was active before, so your own page 1 stays exactly as you set it up.
 //
-// test/make-profile.mjs writes "LG C6 Remote.streamDeckProfile" from this; manifest.json lists
-// it under "Profiles" by the same name, which is also what the Remote key asks Stream Deck for.
+// test/make-profile.mjs writes "profiles/LG C6 Remote.streamDeckProfile" from this; manifest.json
+// lists it under "Profiles" by its path without the extension, which is also what the Remote key
+// asks Stream Deck for. (Up to 1.2.2 it lay beside the manifest, in a layout the app read as an
+// empty profile; the new path makes the app install the corrected one as a new profile.)
 
 const NS = "com.awot.lg-c6";
 
-export const REMOTE_PROFILE = "LG C6 Remote";
+/** The plugin's name for the profile: its path in the plugin folder, without .streamDeckProfile. */
+export const REMOTE_PROFILE = "profiles/LG C6 Remote";
+
+/** What Stream Deck's list of profiles calls it. */
+export const REMOTE_PROFILE_NAME = "LG C6 Remote";
 
 /** Stream Deck + (model 20GBD9901): four keys by two, four dials. "column,row". */
 export const REMOTE_PAGE = Object.freeze({

@@ -374,7 +374,7 @@ check("Remote Page: to the profile that comes with the plugin, and ‹ TV back t
   const first = deck.sent.length;
   remote.keyDown();
   await deck.until(() => deck.profileSwitches(first).length === 1, 2000, "a profile switch");
-  assert.deepEqual(deck.profileSwitches(first)[0], { device: "rig-streamdeck-plus", profile: "LG C6 Remote", page: undefined });
+  assert.deepEqual(deck.profileSwitches(first)[0], { device: "rig-streamdeck-plus", profile: "profiles/LG C6 Remote", page: undefined });
   const second = deck.sent.length;
   back.keyDown();
   await deck.until(() => deck.profileSwitches(second).length === 1, 2000, "a switch back");

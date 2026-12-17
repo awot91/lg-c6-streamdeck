@@ -27,14 +27,14 @@ import { GLYPH_NAMES } from "../com.awot.lg-c6.sdPlugin/bin/glyphs.js";
 import { fitLabel } from "../com.awot.lg-c6.sdPlugin/bin/key-image.js";
 import { stripOf } from "../com.awot.lg-c6.sdPlugin/bin/strip-image.js";
 import { fit, measure, textMarkup } from "../com.awot.lg-c6.sdPlugin/bin/text.js";
-import { REMOTE_PAGE, REMOTE_PROFILE } from "../com.awot.lg-c6.sdPlugin/bin/remote-page.js";
+import { REMOTE_PAGE, REMOTE_PROFILE, REMOTE_PROFILE_NAME } from "../com.awot.lg-c6.sdPlugin/bin/remote-page.js";
 import { SOUND_ROUTES, soundRequest, summarizeSoundTest, testTarget } from "../com.awot.lg-c6.sdPlugin/bin/sound.js";
 import { PERMISSIONS, registrationMessage } from "../com.awot.lg-c6.sdPlugin/bin/registration.js";
 import { parseResponse } from "../com.awot.lg-c6.sdPlugin/bin/ssap.js";
 import { inputDialFeedback, navigateFeedback, playbackFeedback, soundOutputLabel, volumeFeedback } from "../com.awot.lg-c6.sdPlugin/bin/strip.js";
 import { backoffMs, canSetVolume, inputAppId, isOnByPower, normalizeAddress, parseAddress, parseApps, parsePlayState, parseVolume } from "../com.awot.lg-c6.sdPlugin/bin/tv.js";
 import { directedBroadcast, magicPacket, normalizeMac, wake, wakeTargets } from "../com.awot.lg-c6.sdPlugin/bin/wol.js";
-import { PAGE_ID, PLUS_MODEL, PROFILE_ID, buildProfile, unzip } from "./make-profile.mjs";
+import { NO_PAGE, PAGE_ID, PLUS_MODEL, PROFILE_ID, buildProfile, unzip } from "./make-profile.mjs";
 
 const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.meta.url);
 
@@ -380,18 +380,28 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
   const built = await buildProfile(fileURLToPath(dir));
   assert.ok(Buffer.compare(file, built.bytes) === 0, "the committed profile is what make-profile.mjs writes");
 
+  // The layout the Stream Deck app exports (7.2 to 7.6 checked): package.json, then the profile
+  // inside Profiles/. 1.2.2's file lacked both, and the app made an empty profile of it.
   const entries = unzip(file);
-  const root = `${PROFILE_ID.toUpperCase()}.sdProfile`;
+  const root = `Profiles/${PROFILE_ID.toUpperCase()}.sdProfile`;
   const pageDir = `${root}/Profiles/${PAGE_ID.toUpperCase()}`;
-  assert.deepEqual([...entries.keys()], [`${root}/`, `${root}/manifest.json`, `${root}/Profiles/`, `${pageDir}/`, `${pageDir}/manifest.json`]);
+  assert.deepEqual([...entries.keys()], ["package.json", "Profiles/", `${root}/`, `${root}/manifest.json`, `${root}/Profiles/`, `${pageDir}/`, `${pageDir}/Images/`, `${pageDir}/manifest.json`]);
+  const pkg = JSON.parse(entries.get("package.json"));
+  assert.deepEqual(Object.keys(pkg), ["AppVersion", "DeviceModel", "DeviceSettings", "FormatVersion", "OSType", "OSVersion", "RequiredPlugins"], "the app's own fields");
+  assert.equal(pkg.FormatVersion, 1);
+  assert.equal(pkg.DeviceModel, PLUS_MODEL);
+  assert.deepEqual(pkg.RequiredPlugins, [manifest.UUID]);
+  assert.match(pkg.AppVersion, /^7\.\d+\.\d+\.\d+$/);
   const top = JSON.parse(entries.get(`${root}/manifest.json`));
   assert.equal(top.Version, "3.0", "the version Stream Deck 7 reads");
-  assert.equal(top.Name, REMOTE_PROFILE);
+  assert.equal(top.Name, REMOTE_PROFILE_NAME, "what the profile list shows");
+  assert.equal(REMOTE_PROFILE, `profiles/${REMOTE_PROFILE_NAME}`, "a new path from 1.2.3 on, so the app installs the corrected file as a new profile");
   assert.equal(top.Device.Model, PLUS_MODEL);
-  assert.deepEqual(top.Pages, { Current: PAGE_ID, Default: PAGE_ID, Pages: [PAGE_ID] }, "page ids in small letters, folders in capitals");
+  assert.deepEqual(top.Pages, { Current: NO_PAGE, Default: PAGE_ID, Pages: [PAGE_ID] }, "page ids in small letters, folders in capitals; the page is the default and the only one");
   const uuid4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
   assert.match(PROFILE_ID, uuid4);
   assert.match(PAGE_ID, uuid4);
+  assert.notEqual(PROFILE_ID, "580908e2-6f79-4396-a4bc-0ed0455bf198", "not 1.2.2's id: the app keeps a profile whose id it has");
 
   const page = JSON.parse(entries.get(`${pageDir}/manifest.json`));
   const [keypad, encoder] = page.Controllers;
@@ -416,7 +426,7 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
   assert.deepEqual(["0,0", "1,0", "2,0", "3,0"].map((at) => encoder.Actions[at].UUID.split(".").pop()), ["volume", "navigate", "navigate", "playback"]);
   assert.deepEqual([encoder.Actions["1,0"].Settings.axis, encoder.Actions["2,0"].Settings.axis], ["horizontal", "vertical"]);
   assert.equal(Object.keys(REMOTE_PAGE.keys).length, 8);
-  console.log("ok  the remote page profile: Stream Deck's 3.0 layout, the design's keys and dials, all of them this plugin's");
+  console.log("ok  the remote page profile: the layout the Stream Deck app exports, the design's keys and dials, all of them this plugin's");
 }
 
 // ---- The sound test (1.1.1) ---------------------------------------------------------------
