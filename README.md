@@ -119,3 +119,13 @@ On GitHub, `.github/workflows/ci.yml` runs all of them for every push, on Window
 `node test/make-images.mjs` writes the static images (action list icons, the keys' first look, the plugin icon) from the same drawing code the plugin uses; `node test/keys-sheet.mjs` draws `docs/keys.png`; `node test/make-profile.mjs` writes the remote page's profile, `profiles/LG C6 Remote.streamDeckProfile`, from `bin/remote-page.js` (CI checks it is up to date). `npx @elgato/cli validate com.awot.lg-c6.sdPlugin` checks the manifest and the layouts.
 
 To release: the version in `manifest.json` and `package.json`, a section in `CHANGELOG.md`, `node test/make-profile.mjs` (the profile names the plugin's version), then a tag `vX.Y.Z`.
+
+## How it was built
+
+I used an AI coding assistant to help build this project.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The fonts, symbols and settings library named under Development keep their own licences, in `com.awot.lg-c6.sdPlugin/licenses/` and `com.awot.lg-c6.sdPlugin/ui/sdpi-components-LICENSE.md`.
+
+This is an independent project, not affiliated with or endorsed by LG Electronics or Elgato.
