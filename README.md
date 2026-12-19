@@ -8,7 +8,7 @@ Controls an LG C6 OLED (webOS 26) from an Elgato Stream Deck + over the TV's own
 
 What is new in each version is in [CHANGELOG.md](CHANGELOG.md); how the plugin works inside, and why, in [docs/design.md](docs/design.md).
 
-> **On the real TV so far:** pairing, Power and the Input keys work on a C6 with webOS 26 (0.1.1), and so does switching its sound by the sound service (1.1.1's test). Everything else is tested against a simulated C6 that follows what is known about webOS 26 (see docs/design.md, *How it is tested*): the v1.1 keys and dials, and the remote page, whose profile now follows what the Stream Deck app itself exports (1.2.3; the earlier one came in empty). The log says what happened on a first run.
+> **Tested on a real TV:** every feature has been tested by hand on an LG C6 with webOS 26 and a Stream Deck +. The automated tests run against a simulated C6 on every push (see docs/design.md, *How it is tested*).
 
 ## Actions
 

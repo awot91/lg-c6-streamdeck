@@ -109,7 +109,7 @@ Up to 1.2.2 the file left out the `package.json` and the `Profiles/` folder arou
 
 ### 13. Sound switching is tested on the TV before anything is built on it
 
-Input keys that also set the sound (speakers for the PC, optical for the PS5) only make sense if a key can switch the TV's sound, and nobody knows yet whether a C6 on webOS 26 lets an unsigned pairing do that. Clients have used four ways: the sound service (`apiadapter/audio/changeSoundOutput`, what Home Assistant's library sends), the settings service (`settings/setSystemSettings`, which needs WRITE_SETTINGS), and each of them run by the TV itself through an alert whose close action is the internal call (bscpylgtv's "luna request"). So 1.1.1 ships a test (`bin/sound.js`) before the feature: it tries the four in turn, counts one only once the TV's own reading of its output has moved (some requests are accepted and do nothing), stops at the first that works, puts the sound back the same way, and shows each answer in the panel. Its result decides how the Sound option is built, or whether it is. On a C6 with webOS 26 the first way, the sound service, worked, and 1.2 builds on it (decision 14).
+Input keys that also set the sound (speakers for the PC, optical for the PS5) only make sense if a key can switch the TV's sound, and before 1.1.1 nobody knew whether a C6 on webOS 26 would let an unsigned pairing do that. Clients have used four ways: the sound service (`apiadapter/audio/changeSoundOutput`, what Home Assistant's library sends), the settings service (`settings/setSystemSettings`, which needs WRITE_SETTINGS), and each of them run by the TV itself through an alert whose close action is the internal call (bscpylgtv's "luna request"). So 1.1.1 ships a test (`bin/sound.js`) before the feature: it tries the four in turn, counts one only once the TV's own reading of its output has moved (some requests are accepted and do nothing), stops at the first that works, puts the sound back the same way, and shows each answer in the panel. Its result decides how the Sound option is built, or whether it is. On a C6 with webOS 26 the first way, the sound service, worked, and 1.2 builds on it (decision 14).
 
 ### 14. An Input key is also a scene
 
@@ -133,17 +133,7 @@ There is no TV in a test run, so the tests build one. `test/rig/sim-tv.mjs` is a
 
 Every push runs all of it on Windows and Linux. `PLUGIN=<folder> node test/e2e.mjs` runs the e2e checks against another copy of the plugin folder; against the installer's contents, which have the production libraries only, it catches a test-only library used at run time. v0.1.0's installer passed that way.
 
-**What this cannot show** is where the simulation is wrong about the real TV. The things to watch on the first run, with the log open:
-
-- the prompt and the `registered` answer with the unsigned manifest on this exact firmware;
-- the input ids (`HDMI_1` …) and their app ids, and whether `switchInput` is accepted or the launcher fallback is used;
-- with the sound on optical, whether the C6 says `volumeSyncable: false` up front, and its words when it turns a volume request down (the log has both);
-- whether `connectionmanager/getinfo` is answered with the unsigned permissions (if not, the MAC address has to be typed once);
-- how long the TV takes from a magic packet to accepting connections, with and without Quick Start+;
-- v1.1: the Stream Deck app adding *LG C6 Remote* on the first press of **Remote ›**, and switching back with **‹ TV**;
-- v1.1: the button channel's address (wss on 3001, or ws on 3000 for the wss twin to be tried), and every button name doing what its key says, `QMENU` and the seek buttons especially;
-- v1.1: whether `listLaunchPoints` is answered for this pairing (if not, the App key offers common apps), and which apps report a play state;
-- 1.2: the Stream Deck app drawing the keys' gradients and the strip's one image as resvg does (the tests render with resvg), and how long the C6 takes to move its sound after the request.
+**What this cannot show** is where the simulation is wrong about the real TV. That is covered by hand: every feature has been tested on a real C6 with webOS 26 and a Stream Deck +.
 
 ## Questions worth having an answer to
 

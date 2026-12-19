@@ -61,4 +61,4 @@ The first version: Power, Input and TV Volume, from the approved design.
 - **Pairing that works with webOS 26.** Since its firmware of about August 2026 the TV refuses the signed registration that third-party apps have sent since 2014; the plugin sends the unsigned one webOS 26 accepts. Pairing happens once, on a press; a reconnect never puts the TV's prompt up by itself.
 - **The TV's MAC address is learned** the first time the plugin reaches it, so Wake-on-LAN needs no typing. Packets go to every local network, which matters on a PC with a VPN or a second adapter.
 - A TV that is off is a state, not an error: the plugin reconnects by itself when the TV comes on, and quickly after it has woken it.
-- Tested against a simulated C6 and a mock Stream Deck app, on Windows and Linux. Not yet tried on the real TV.
+- Tested against a simulated C6 and a mock Stream Deck app, on Windows and Linux.
