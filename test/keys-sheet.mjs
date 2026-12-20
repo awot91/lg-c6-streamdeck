@@ -24,7 +24,7 @@ const onHdmi2 = (soundOutput) => tv({ appId: "com.webos.app.hdmi2", volume: { le
 const laptop = { input: "HDMI_1", label: "Laptop", glyph: "laptop" };
 const ps5 = { input: "HDMI_2", label: "PS5", glyph: "gamepad" };
 const game = { input: "HDMI_2", label: "Game", glyph: "arcade", sound: "tv_speaker" };
-const at = (turn) => now - (now % 1200) + turn * 1200; // a moment when the working ring has turned that far
+const at = (turn) => now - (now % 1200) + turn * 1200; // a moment when the working run has gone that far
 
 const rows = [
   {

@@ -36,10 +36,10 @@ export function inputSettings(settings = {}) {
   return { input, glyph, label, sound, tag: inputTag(input) };
 }
 
-/** How long the working ring takes to go round once. */
+/** How long the working run takes to go round the key once. */
 export const TURN_MS = 1200;
 
-/** Where the working ring is at `now`, 0..1 of a turn: it turns while something is under way. */
+/** Where the working run is at `now`, 0..1 of a turn: it goes round while something is under way. */
 export const turnOf = (now) => (now % TURN_MS) / TURN_MS;
 
 const pairingFace = (s) => ({ glyph: "pairWait", label: "Allow on TV", mode: "pending", turn: turnOf(s.now) });

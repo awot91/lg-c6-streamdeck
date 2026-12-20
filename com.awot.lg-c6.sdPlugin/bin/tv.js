@@ -155,7 +155,7 @@ export class Tv extends EventEmitter {
   apps = null; // [{ id, title }]: the TV's apps, for the App key's list; kept like `inputs`
   inputs = null; // the TV's list of HDMI inputs; kept after the connection goes, for the settings panel
   systemInfo = null; // model name and the like; kept as well
-  // Activities that take a while, with their deadlines (meanwhile the keys show a turning ring)
+  // Activities that take a while, with their deadlines (meanwhile the keys show an amber run going round)
   pairing = null; // { startedAt, until, prompted } while pairing
   waking = null; // { startedAt, until } after Wake-on-LAN, until the TV is on
   problem = null; // { code, message, at }: the last failure worth showing; cleared on success

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0
+
+The Draft 3 look: the same keys, states and symbols, easier to read at a glance.
+
+- **A key that is on lights up as a whole:** cyan light across the key, brightest behind the symbol, with a cyan rim. The symbols of keys that aren't lit are a shade dimmer, so on and off differ in brightness, not just in colour.
+- **Standby is black**, like the TV when it is off.
+- **Waking and pairing:** an amber line runs round the key's edge instead of a ring round the symbol, so the symbol stays clear.
+- **Bigger symbols** (54 px, 60 on keys without a label) and a bigger red dot for faults.
+- **Touch strips:** headers in sentence case (*TV volume*), a bigger volume figure, and the volume strip lights up while you turn it. Beside *TV volume* there is now room to name *Headphones* as the sound output.
+
 ## 1.2.3
 
 - **The remote page has its keys and dials.** The profile that comes with the plugin is now laid out the way the Stream Deck app exports profiles: a `package.json`, and the profile inside a `Profiles/` folder. Without them the app added *LG C6 Remote* as an empty profile. The file moved to `profiles/LG C6 Remote` and has new ids, so Stream Deck adds it as a new profile.

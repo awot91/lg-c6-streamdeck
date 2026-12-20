@@ -251,7 +251,8 @@ const plugin = (file) => new URL(`../com.awot.lg-c6.sdPlugin/${file}`, import.me
   assert.equal(strip(tv(), { claim: { muted: true, until: now + 1 } }), "Muted|||20");
   assert.equal(strip(tv(), { claim: { level: 31, until: now } }), "20|||20", "a claim ends");
   assert.equal(strip(tv({ volume: { level: 9, soundOutput: "external_arc" } })), "9||HDMI ARC|9");
-  assert.equal(strip(tv({ volume: { level: 9, soundOutput: "headphone" } })), "9|||9", "a name that doesn't fit beside the header is left out, not cut");
+  assert.equal(strip(tv({ volume: { level: 9, soundOutput: "headphone" } })), "9||Headphones|9", "beside the header in sentence case, there is room for Headphones (1.3)");
+  assert.equal(strip(tv({ volume: { level: 9, soundOutput: "some_new_output" } })), "9|||9", "a name that doesn't fit beside the header is left out, not cut");
   assert.equal(soundOutputLabel("tv_speaker"), "");
   assert.equal(soundOutputLabel("external_arc"), "HDMI ARC");
   assert.equal(soundOutputLabel("some_new_output"), "Some new output");

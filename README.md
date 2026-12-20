@@ -4,7 +4,7 @@ Controls an LG C6 OLED (webOS 26) from an Elgato Stream Deck + over the TV's own
 
 ![Every key state and the dials' strips](docs/keys.png)
 
-*The plugin's own images for each key state and each dial's strip (Draft 2 of the design). Cyan light behind the symbol is on, or on screen now; amber with a turning ring is in progress; red with a dot is a fault; a dimmer key is a TV in standby.*
+*The plugin's own images for each key state and each dial's strip (Draft 3 of the design). A key lit across, with a cyan rim, is on, or on screen now; amber with a line running round the key's edge is in progress; red with a dot is a fault; a black key is a TV in standby.*
 
 What is new in each version is in [CHANGELOG.md](CHANGELOG.md); how the plugin works inside, and why, in [docs/design.md](docs/design.md).
 
@@ -14,7 +14,7 @@ What is new in each version is in [CHANGELOG.md](CHANGELOG.md); how the plugin w
 
 | Action | Controller | What it does |
 |---|---|---|
-| **Power** | Key | Turns the TV off, or on with Wake-on-LAN. Shows **On**, **Standby**, **Waking…** (with an amber ring that turns while it waits) and **Offline** (it did not come on). On a new setup it shows **Set up** or **Pair TV**, and a press pairs. |
+| **Power** | Key | Turns the TV off, or on with Wake-on-LAN. Shows **On**, **Standby**, **Waking…** (with an amber line that runs round the key's edge while it waits) and **Offline** (it did not come on). On a new setup it shows **Set up** or **Pair TV**, and a press pairs. |
 | **Input** | Key | Switches to one HDMI input, and (1.2) can put the sound on the TV speakers or optical too: what other remotes call a scene, as one key. You pick the input, a label, a symbol (HDMI plug, laptop, PC, game controller, arcade stick, streaming box) and the sound (leave it, TV speakers or optical). The key's tag is the port (*HDMI 2*). It is lit while its input is on screen and, if it sets the sound, while the sound is there too, also when you change them with the TV's remote. Pressed while the TV is off, it turns the TV on first. |
 | **TV Volume** | Dial | Turn for the TV's volume (1, 2 or 5 steps per tick); press the dial or tap the strip to mute. Turning while muted unmutes. The strip shows the TV's own level, live, also when the remote changes it, and names the sound output beside its header when it isn't the TV's speakers (*Optical*, *HDMI ARC*…). When the sound goes to a device that sets its own level, such as an amplifier on optical, the TV can't change what you hear: the strip says *Set it on the amp* and the dial rests. |
 | **Screen** (v1.1) | Key | Turns the panel off while the sound plays on, easier on the OLED when you are only listening, and back on. Lit (**Screen off**) while the panel is off. Any remote button but volume also brings the picture back. |
@@ -96,7 +96,7 @@ Everything is plain JavaScript (no build step), like the [Element IV plugin](htt
 | `remote-page.js` | The remote page's layout and name, for the profile and the Remote key. |
 | `wol.js` | Wake-on-LAN: the magic packet and where it goes. |
 | `faces.js`, `strip.js` | What each key and each dial's strip show, decided from one snapshot of the TV. |
-| `key-image.js`, `strip-image.js` | Draw every key face and every strip slice as SVG, in Draft 2's look. |
+| `key-image.js`, `strip-image.js` | Draw every key face and every strip slice as SVG, in Draft 3's look. |
 | `glyphs.js`, `text.js` | The symbols (Tabler Icons and a few drawn to match), and words drawn as the outlines of Geist's letters. |
 | `sound.js` | The four ways to move the TV's sound, and the test that finds which one this TV allows. |
 | `plugin.js` | The actions: deck events in, painted keys and strip out, the global settings. |
